@@ -54,11 +54,10 @@ class QAEngine:
         hybrid_config: Optional[HybridJudgeConfig] = None,
     ) -> None:
         self.use_llm_judge = use_llm_judge
-        self.judge_model = judge_model or os.getenv("MODEL_NAME") or "CLAUDE_V3_5_SONNET"
-        self.judge_provider = (judge_provider or os.getenv("MODEL_PROVIDER") or "abacusai").strip().lower()
+        self.judge_model = judge_model or os.getenv("MODEL_NAME") or "llama3.1:8b"
+        self.judge_provider = (judge_provider or os.getenv("MODEL_PROVIDER") or "ollama").strip().lower()
         self.judge_base_url = judge_base_url or os.getenv("MODEL_BASE_URL")
         self.consistency_runs = max(1, consistency_runs)
-        self._client: Any = None
 
         # Hybrid judge configuration
         self.use_hybrid_judge = use_hybrid_judge
@@ -78,74 +77,6 @@ class QAEngine:
         if self._hybrid_judge is None:
             self._hybrid_judge = HybridJudge(self._hybrid_config)
         return self._hybrid_judge
-
-    # ------------------------------------------------------------------
-    # LLM client
-    # ------------------------------------------------------------------
-
-    def _get_client(self) -> Any:
-        if self._client is None:
-            try:
-                import abacusai
-                self._client = abacusai.ApiClient()
-            except Exception:
-                self._client = None
-        return self._client
-
-    def _call_openai_compatible(self, mut: MUTConfig, prompt: str, start: float) -> Dict[str, Any]:
-        base_url = (mut.base_url or os.getenv("MODEL_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
-        timeout_seconds = float(os.getenv("MODEL_TIMEOUT_SECONDS") or "60")
-        api_key = str(
-            os.getenv("OPENAI_API_KEY", "")
-            or os.getenv("ABACUS_API_KEY", "")
-            or os.getenv("REMOTE_API_KEY", "")
-        )
-        headers = {"Content-Type": "application/json"}
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-        payload = {
-            "model": mut.model_id,
-            "messages": [
-                {"role": "system", "content": mut.system_message},
-                {"role": "user", "content": prompt},
-            ],
-            "temperature": mut.temperature,
-            "max_tokens": mut.max_tokens,
-        }
-        if mut.top_p is not None:
-            payload["top_p"] = mut.top_p
-        try:
-            req = urllib_request.Request(
-                f"{base_url}/chat/completions",
-                data=json.dumps(payload).encode("utf-8"),
-                headers=headers,
-                method="POST",
-            )
-            with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:  # noqa: S310
-                body = json.loads(resp.read().decode("utf-8"))
-            choice = ((body.get("choices") or [{}])[0] or {})
-            message = (choice.get("message") or {})
-            response = str(message.get("content") or "").strip()
-            usage = body.get("usage") or {}
-            elapsed_ms = int((time.time() - start) * 1000)
-            return {
-                "response": response,
-                "latency_ms": elapsed_ms,
-                "token_counts": {
-                    "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                    "completion_tokens": int(usage.get("completion_tokens") or 0),
-                    "total_tokens": int(usage.get("total_tokens") or 0),
-                },
-                "error": None if response else "empty_response",
-            }
-        except (URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
-            elapsed_ms = int((time.time() - start) * 1000)
-            return {
-                "response": f"[{mut.model_id}] ERROR: {type(exc).__name__}: {exc}",
-                "latency_ms": elapsed_ms,
-                "token_counts": {},
-                "error": f"{type(exc).__name__}: {exc}",
-            }
 
     def _call_ollama(self, mut: MUTConfig, prompt: str, start: float) -> Dict[str, Any]:
         base_url = (mut.base_url or os.getenv("OLLAMA_BASE_URL") or os.getenv("MODEL_BASE_URL") or "http://127.0.0.1:11434").rstrip("/")
@@ -257,50 +188,12 @@ class QAEngine:
         if mut.provider == "llamacpp":
             return self._call_llamacpp(mut, prompt, start)
 
-        if mut.provider in {"openai", "chatgpt", "remote"}:
-            return self._call_openai_compatible(mut, prompt, start)
-
-        client = self._get_client()
-        if client is None:
-            return {
-                "response": f"[{mut.model_id}] ERROR: Abacus.AI client unavailable",
-                "latency_ms": int((time.time() - start) * 1000),
-                "token_counts": {},
-                "error": "client_unavailable",
-            }
-
-        try:
-            kwargs: Dict[str, Any] = {
-                "prompt": prompt,
-                "llm_name": mut.model_id,
-                "max_tokens": mut.max_tokens,
-                "temperature": mut.temperature,
-                "system_message": mut.system_message,
-            }
-            if mut.top_p is not None:
-                kwargs["top_p"] = mut.top_p
-
-            resp = client.evaluate_prompt(**kwargs)
-            elapsed_ms = int((time.time() - start) * 1000)
-
-            return {
-                "response": str(resp.content or "").strip(),
-                "latency_ms": elapsed_ms,
-                "token_counts": {
-                    "prompt_tokens": int(resp.input_tokens or 0),
-                    "completion_tokens": int(resp.output_tokens or 0),
-                    "total_tokens": int(resp.input_tokens or 0) + int(resp.output_tokens or 0),
-                },
-                "error": None,
-            }
-        except Exception as exc:
-            elapsed_ms = int((time.time() - start) * 1000)
-            return {
-                "response": f"[{mut.model_id}] ERROR: {type(exc).__name__}: {exc}",
-                "latency_ms": elapsed_ms,
-                "token_counts": {},
-                "error": f"{type(exc).__name__}: {exc}",
-            }
+        return {
+            "response": f"[{mut.model_id}] ERROR: Unsupported provider '{mut.provider}'",
+            "latency_ms": int((time.time() - start) * 1000),
+            "token_counts": {},
+            "error": f"unsupported_provider:{mut.provider}",
+        }
 
     # ------------------------------------------------------------------
     # LLM-as-Judge

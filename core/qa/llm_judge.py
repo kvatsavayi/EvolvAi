@@ -6,10 +6,12 @@ along multiple dimensions with detailed reasoning.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+from urllib import request as urllib_request
 
 
 @dataclass
@@ -202,23 +204,13 @@ class LLMJudge:
     def __init__(
         self,
         *,
-        judge_model: str = "CLAUDE_V3_5_SONNET",
+        judge_model: str = "llama3.1:8b",
         temperature: float = 0.1,
         max_tokens: int = 512,
     ):
         self.judge_model = judge_model
         self.temperature = temperature
         self.max_tokens = max_tokens
-        self._client = None
-
-    def _get_client(self):
-        if self._client is None:
-            try:
-                import abacusai
-                self._client = abacusai.ApiClient()
-            except Exception:
-                self._client = None
-        return self._client
 
     def evaluate(
         self,
@@ -246,25 +238,25 @@ class LLMJudge:
         )
 
         start = time.time()
-        client = self._get_client()
-
-        if client is None:
-            score = JudgeScore()
-            score.correctness = 0.5
-            score.overall = 0.5
-            score.reasoning = "Judge model unavailable"
-            score.issues = ["judge_unavailable"]
-            return score
 
         try:
-            resp = client.evaluate_prompt(
-                prompt=judge_prompt,
-                llm_name=self.judge_model,
-                max_tokens=self.max_tokens,
-                temperature=self.temperature,
-                system_message=JUDGE_SYSTEM_PROMPT,
+            base_url = (os.getenv("OLLAMA_BASE_URL") or os.getenv("MODEL_BASE_URL") or "http://127.0.0.1:11434").rstrip("/")
+            req = urllib_request.Request(
+                f"{base_url}/api/generate",
+                data=json.dumps(
+                    {
+                        "model": self.judge_model,
+                        "prompt": f"{JUDGE_SYSTEM_PROMPT}\n\n{judge_prompt}",
+                        "stream": False,
+                        "options": {"temperature": self.temperature, "num_predict": self.max_tokens},
+                    }
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
             )
-            raw = str(resp.content or "").strip()
+            with urllib_request.urlopen(req, timeout=30) as resp:  # noqa: S310
+                body = json.loads(resp.read().decode("utf-8"))
+            raw = str(body.get("response") or "").strip()
             elapsed_ms = int((time.time() - start) * 1000)
 
             score = _parse_judge_response(raw)

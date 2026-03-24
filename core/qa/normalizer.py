@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from enum import Enum
 from typing import Any, Dict, Optional, Tuple
+from urllib import request as urllib_request
 
 
 class NormalizationType(str, Enum):
@@ -191,38 +193,34 @@ class LLMNormalizer:
     def __init__(
         self,
         *,
-        llm_model: str = "CLAUDE_V3_5_SONNET",
+        llm_model: str = "llama3.1:8b",
         use_llm_fallback: bool = True,
         cache_enabled: bool = True,
     ):
         self.llm_model = llm_model
         self.use_llm_fallback = use_llm_fallback
         self.cache_enabled = cache_enabled
-        self._client = None
-
-    def _get_client(self):
-        if self._client is None:
-            try:
-                import abacusai
-                self._client = abacusai.ApiClient()
-            except Exception:
-                self._client = None
-        return self._client
 
     def _call_llm(self, prompt: str) -> Optional[str]:
         """Call the LLM for normalization."""
-        client = self._get_client()
-        if client is None:
-            return None
         try:
-            resp = client.evaluate_prompt(
-                prompt=prompt,
-                llm_name=self.llm_model,
-                max_tokens=256,
-                temperature=0.0,
-                system_message="You are a precise extraction assistant. Extract only the requested value. Be concise.",
+            base_url = (os.getenv("OLLAMA_BASE_URL") or os.getenv("MODEL_BASE_URL") or "http://127.0.0.1:11434").rstrip("/")
+            req = urllib_request.Request(
+                f"{base_url}/api/generate",
+                data=json.dumps(
+                    {
+                        "model": self.llm_model,
+                        "prompt": prompt,
+                        "stream": False,
+                        "options": {"temperature": 0.0, "num_predict": 256},
+                    }
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
             )
-            return str(resp.content or "").strip()
+            with urllib_request.urlopen(req, timeout=30) as resp:  # noqa: S310
+                body = json.loads(resp.read().decode("utf-8"))
+            return str(body.get("response") or "").strip() or None
         except Exception:
             return None
 

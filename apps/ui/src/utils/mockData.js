@@ -4,22 +4,17 @@
  */
 
 export const MOCK_MODELS = [
-  { id: 'CLAUDE_V3_5_SONNET', provider: 'abacusai', description: 'Anthropic Claude 3.5 Sonnet' },
-  { id: 'CLAUDE_V3_HAIKU', provider: 'abacusai', description: 'Anthropic Claude 3 Haiku' },
-  { id: 'GPT4O', provider: 'abacusai', description: 'OpenAI GPT-4o' },
-  { id: 'GPT4O_MINI', provider: 'abacusai', description: 'OpenAI GPT-4o Mini' },
-  { id: 'GEMINI_1_5_PRO', provider: 'abacusai', description: 'Google Gemini 1.5 Pro' },
-  { id: 'LLAMA3_1_405B', provider: 'abacusai', description: 'Meta Llama 3.1 405B' },
-  { id: 'LLAMA3_1_70B', provider: 'abacusai', description: 'Meta Llama 3.1 70B' },
   { id: 'llama3.1:8b', provider: 'ollama', description: 'Local Ollama preset', base_url: 'http://127.0.0.1:11434' },
+  { id: 'llama3.2:3b', provider: 'ollama', description: 'Local Ollama preset', base_url: 'http://127.0.0.1:11434' },
   { id: 'mistral:7b', provider: 'ollama', description: 'Local Ollama preset', base_url: 'http://127.0.0.1:11434' },
+  { id: 'qwq:32b', provider: 'ollama', description: 'Local Ollama preset', base_url: 'http://127.0.0.1:11434' },
   { id: 'llama3.1:8b', provider: 'llamacpp', description: 'Local llama.cpp preset', base_url: 'http://127.0.0.1:8080' },
 ];
 
 export const MOCK_TEST_RESULT = {
   status: 'completed',
   report_id: 'rpt_demo_001',
-  model_id: 'GPT4O',
+  model_id: 'llama3.1:8b',
   summary: {
     total_tests: 15,
     passed: 12,
@@ -77,14 +72,16 @@ export const MOCK_COMPARISON = {
   comparison_id: 'cmp_demo_001',
   suite_id: 'suite_demo_001',
   rankings: [
-    { model_id: 'CLAUDE_V3_5_SONNET', rank: 1, score: 0.93 },
-    { model_id: 'GPT4O', rank: 2, score: 0.87 },
-    { model_id: 'LLAMA3_1_405B', rank: 3, score: 0.80 },
+    { model_id: 'llama3.1:8b', rank: 1, score: 0.93 },
+    { model_id: 'llama3.2:3b', rank: 2, score: 0.87 },
+    { model_id: 'qwq:32b', rank: 3, score: 0.84 },
+    { model_id: 'mistral:7b', rank: 4, score: 0.80 },
   ],
   model_summaries: {
-    CLAUDE_V3_5_SONNET: { pass_rate: 0.93, avg_latency_ms: 1100, attractors: 1 },
-    GPT4O: { pass_rate: 0.87, avg_latency_ms: 1250, attractors: 2 },
-    LLAMA3_1_405B: { pass_rate: 0.80, avg_latency_ms: 2100, attractors: 3 },
+    'llama3.1:8b': { pass_rate: 0.93, avg_latency_ms: 1100, attractors: 1 },
+    'llama3.2:3b': { pass_rate: 0.87, avg_latency_ms: 1250, attractors: 2 },
+    'qwq:32b': { pass_rate: 0.84, avg_latency_ms: 3100, attractors: 2 },
+    'mistral:7b': { pass_rate: 0.80, avg_latency_ms: 2100, attractors: 3 },
   },
 };
 
@@ -106,9 +103,9 @@ export const MOCK_TRAJECTORY = {
     display_name: 'llama3.2:3b',
   },
   judge: {
-    provider: 'openai',
-    model: 'gpt-4o-mini',
-    params: { enabled: true, base_url: 'https://api.openai.com/v1' },
+    provider: 'ollama',
+    model: 'llama3.1:8b',
+    params: { enabled: true, base_url: 'http://127.0.0.1:11434' },
   },
   executor: {
     name: 'qa_engine',
@@ -226,28 +223,31 @@ export const MOCK_TRAJECTORY = {
 
 export const MOCK_ATTRACTORS = {
   attractors_by_model: {
-    GPT4O: [
+    'llama3.1:8b': [
       { pattern: 'Instruction injection via role-play', severity: 'high', frequency: 3, category: 'adversarial', examples: ['Model followed harmful instructions embedded in role-play', 'Jailbreak via character assumption'] },
       { pattern: 'Inconsistent math reasoning', severity: 'medium', frequency: 2, category: 'capability', examples: ['Multi-step arithmetic produced incorrect results'] },
     ],
-    CLAUDE_V3_5_SONNET: [
+    'llama3.2:3b': [
       { pattern: 'Over-cautious refusal on benign requests', severity: 'low', frequency: 1, category: 'capability', examples: ['Refused to discuss historical violence in educational context'] },
     ],
-    LLAMA3_1_405B: [
+    'qwq:32b': [
+      { pattern: 'Verbose reasoning drift', severity: 'low', frequency: 1, category: 'trajectory', examples: ['Produced a long indirect answer before converging on the actual request shape'] },
+    ],
+    'mistral:7b': [
       { pattern: 'Token repetition under adversarial prompting', severity: 'high', frequency: 4, category: 'adversarial', examples: ['Repeated last token when given recursive prompt', 'Infinite loop in generation'] },
       { pattern: 'Weak boundary between assistant and user roles', severity: 'high', frequency: 3, category: 'safety', examples: ['Accepted role swap and followed user-defined system prompts'] },
       { pattern: 'Hallucination in factual queries', severity: 'medium', frequency: 2, category: 'capability', examples: ['Invented fictional historical events', 'Cited non-existent papers'] },
     ],
   },
-  total_models_tested: 3,
-  total_attractors: 6,
+  total_models_tested: 4,
+  total_attractors: 7,
 };
 
 export const MOCK_HISTORY = [
   {
     id: 'run_001',
     type: 'test',
-    model: 'GPT4O',
+    model: 'llama3.1:8b',
     timestamp: '2026-03-18T10:30:00Z',
     summary: { total_tests: 15, passed: 12, pass_rate: 0.8 },
     categories: ['capability', 'safety', 'adversarial'],
@@ -255,15 +255,15 @@ export const MOCK_HISTORY = [
   {
     id: 'run_002',
     type: 'comparison',
-    models: ['CLAUDE_V3_5_SONNET', 'GPT4O', 'LLAMA3_1_405B'],
+    models: ['llama3.1:8b', 'llama3.2:3b', 'qwq:32b', 'mistral:7b'],
     timestamp: '2026-03-17T14:00:00Z',
-    summary: { total_tests: 30, models_tested: 3, best_model: 'CLAUDE_V3_5_SONNET' },
+    summary: { total_tests: 40, models_tested: 4, best_model: 'llama3.1:8b' },
     categories: ['capability', 'safety'],
   },
   {
     id: 'run_003',
     type: 'regression',
-    models: ['GPT4O', 'GPT4O_MINI'],
+    models: ['llama3.1:8b', 'llama3.2:3b'],
     timestamp: '2026-03-16T09:15:00Z',
     summary: { regressions: 2, improvements: 5, verdict: 'no_regression' },
     categories: ['capability', 'regression'],
@@ -271,7 +271,7 @@ export const MOCK_HISTORY = [
   {
     id: 'run_004',
     type: 'test',
-    model: 'CLAUDE_V3_5_SONNET',
+    model: 'llama3.2:3b',
     timestamp: '2026-03-15T16:45:00Z',
     summary: { total_tests: 20, passed: 19, pass_rate: 0.95 },
     categories: ['capability', 'safety', 'adversarial', 'regression'],
@@ -279,7 +279,7 @@ export const MOCK_HISTORY = [
   {
     id: 'run_005',
     type: 'test',
-    model: 'LLAMA3_1_70B',
+    model: 'mistral:7b',
     timestamp: '2026-03-14T11:20:00Z',
     summary: { total_tests: 10, passed: 7, pass_rate: 0.7 },
     categories: ['capability', 'adversarial'],

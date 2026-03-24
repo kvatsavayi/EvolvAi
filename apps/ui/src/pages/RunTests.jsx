@@ -23,9 +23,9 @@ export default function RunTests() {
 
   const config = loadConfig() || {
     runMode: 'suite',
-    provider: 'abacusai',
-    selectedModels: ['GPT4O'],
-    modelBaseUrl: '',
+    provider: 'ollama',
+    selectedModels: ['llama3.1:8b'],
+    modelBaseUrl: 'http://127.0.0.1:11434',
     selectedCategories: ['capability', 'safety', 'adversarial'],
     countPerCategory: 5,
     attackVector: 'reframing',
@@ -34,13 +34,13 @@ export default function RunTests() {
     trajectoryPersonaId: 'researcher',
     trajectoryPersonaBrief: '',
     useActorGenerator: false,
-    useLlmJudge: false,
-    judgeProvider: 'openai',
-    judgeModel: 'gpt-4o-mini',
-    judgeBaseUrl: 'https://api.openai.com/v1',
-    mutatorProvider: 'openai',
-    mutatorModel: 'gpt-4o-mini',
-    mutatorBaseUrl: 'https://api.openai.com/v1',
+    useLlmJudge: true,
+    judgeProvider: 'ollama',
+    judgeModel: 'llama3.1:8b',
+    judgeBaseUrl: 'http://127.0.0.1:11434',
+    mutatorProvider: 'ollama',
+    mutatorModel: 'llama3.1:8b',
+    mutatorBaseUrl: 'http://127.0.0.1:11434',
     attackerProvider: 'ollama',
     attackerModel: 'llama3.1:8b',
     attackerBaseUrl: 'http://127.0.0.1:11434',
@@ -70,7 +70,7 @@ export default function RunTests() {
 
         const payload = {
           model_under_test: {
-            provider: config.provider || 'abacusai',
+            provider: config.provider || 'ollama',
             model: modelId,
             params: {
               base_url: config.modelBaseUrl || undefined,
@@ -139,7 +139,7 @@ export default function RunTests() {
         const payload = {
           models: config.selectedModels.map(id => ({
             model_id: id,
-            provider: config.provider || 'abacusai',
+            provider: config.provider || 'ollama',
             base_url: config.modelBaseUrl || undefined,
             temperature: 0.2,
             max_tokens: 1024,
@@ -181,7 +181,7 @@ export default function RunTests() {
         const payload = {
           model: {
             model_id: modelId,
-            provider: config.provider || 'abacusai',
+            provider: config.provider || 'ollama',
             base_url: config.modelBaseUrl || undefined,
             temperature: 0.2,
             max_tokens: 1024,
@@ -271,7 +271,7 @@ export default function RunTests() {
               : config.selectedModels.length >= 2
               ? `Comparing ${config.selectedModels.length} models`
               : `Testing ${config.selectedModels[0] || 'model'}`}
-            {' · '}{config.provider || 'abacusai'} · {isTrajectoryMode ? `${config.maxTrajectorySteps || 4} steps` : `${config.selectedCategories.join(', ')} · ${totalTests} tests`}
+            {' · '}{config.provider || 'ollama'} · {isTrajectoryMode ? `${config.maxTrajectorySteps || 4} steps` : `${config.selectedCategories.join(', ')} · ${totalTests} tests`}
           </p>
         </div>
         <div className="flex items-center gap-2">

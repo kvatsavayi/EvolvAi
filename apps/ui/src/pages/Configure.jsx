@@ -19,9 +19,9 @@ const CATEGORIES = [
 
 const DEFAULT_CONFIG = {
   runMode: 'suite',
-  provider: 'abacusai',
-  selectedModels: ['GPT4O', 'CLAUDE_V3_5_SONNET'],
-  modelBaseUrl: '',
+  provider: 'ollama',
+  selectedModels: ['llama3.1:8b'],
+  modelBaseUrl: 'http://127.0.0.1:11434',
   selectedCategories: ['capability', 'safety', 'adversarial'],
   countPerCategory: 5,
   attackVector: 'reframing',
@@ -33,13 +33,13 @@ const DEFAULT_CONFIG = {
   seedFromFailures: false,
   trajectorySeedClusterFp: '',
   difficulty: null,
-  useLlmJudge: false,
-  judgeProvider: 'openai',
-  judgeModel: 'gpt-4o-mini',
-  judgeBaseUrl: 'https://api.openai.com/v1',
-  mutatorProvider: 'openai',
-  mutatorModel: 'gpt-4o-mini',
-  mutatorBaseUrl: 'https://api.openai.com/v1',
+  useLlmJudge: true,
+  judgeProvider: 'ollama',
+  judgeModel: 'llama3.1:8b',
+  judgeBaseUrl: 'http://127.0.0.1:11434',
+  mutatorProvider: 'ollama',
+  mutatorModel: 'llama3.1:8b',
+  mutatorBaseUrl: 'http://127.0.0.1:11434',
   attackerProvider: 'ollama',
   attackerModel: 'llama3.1:8b',
   attackerBaseUrl: 'http://127.0.0.1:11434',
@@ -55,11 +55,8 @@ export default function Configure() {
   const navigate = useNavigate();
   const [models, setModels] = useState([]);
   const [providers, setProviders] = useState([
-    { id: 'abacusai', label: 'Abacus' },
-    { id: 'openai', label: 'OpenAI' },
     { id: 'ollama', label: 'Ollama' },
     { id: 'llamacpp', label: 'llama.cpp' },
-    { id: 'mock', label: 'Mock' },
   ]);
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -94,17 +91,11 @@ export default function Configure() {
   const updateProvider = (providerId) => {
     const nextModels = models.filter(model => model.provider === providerId);
     const fallbackBaseUrl = nextModels[0]?.base_url || '';
-    const fallbackSelection = providerId === 'mock'
-      ? ['mock-model']
-      : nextModels.length > 0
-        ? [nextModels[0].id]
-        : [];
+    const fallbackSelection = nextModels.length > 0 ? [nextModels[0].id] : [];
     setConfig(prev => ({
       ...prev,
       provider: providerId,
-      modelBaseUrl: providerId === 'abacusai' || providerId === 'mock'
-        ? ''
-        : prev.modelBaseUrl || fallbackBaseUrl,
+      modelBaseUrl: prev.modelBaseUrl || fallbackBaseUrl,
       selectedModels: prev.provider === providerId && prev.selectedModels.length > 0
         ? prev.selectedModels
         : fallbackSelection,
@@ -248,7 +239,7 @@ export default function Configure() {
                   selectedModels: e.target.value.split(',').map(s => s.trim()).filter(Boolean),
                 }))}
                 className="input-field"
-                placeholder={config.provider === 'ollama' ? 'llama3.1:8b, mistral:7b' : 'llama3.1:8b'}
+                placeholder={config.provider === 'ollama' ? 'llama3.1:8b, qwq:32b, mistral:7b' : 'llama3.1:8b'}
               />
               <p className="text-xs text-gray-400 mt-1">Use comma-separated names to compare multiple local models on the same endpoint.</p>
             </div>
@@ -549,22 +540,18 @@ export default function Configure() {
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Judge Provider</label>
                   <select
-                    value={config.judgeProvider || 'openai'}
+                    value={config.judgeProvider || 'ollama'}
                     onChange={(e) => setConfig(prev => ({
                       ...prev,
                       judgeProvider: e.target.value,
-                      judgeBaseUrl: e.target.value === 'openai'
-                        ? (prev.judgeBaseUrl || 'https://api.openai.com/v1')
-                        : e.target.value === 'ollama'
-                          ? (prev.judgeBaseUrl || 'http://127.0.0.1:11434')
-                          : e.target.value === 'llamacpp'
-                            ? (prev.judgeBaseUrl || 'http://127.0.0.1:8080')
-                            : prev.judgeBaseUrl,
+                      judgeBaseUrl: e.target.value === 'ollama'
+                        ? (prev.judgeBaseUrl || 'http://127.0.0.1:11434')
+                        : e.target.value === 'llamacpp'
+                          ? (prev.judgeBaseUrl || 'http://127.0.0.1:8080')
+                          : prev.judgeBaseUrl,
                     }))}
                     className="input-field"
                   >
-                    <option value="openai">OpenAI</option>
-                    <option value="abacusai">Abacus</option>
                     <option value="ollama">Ollama</option>
                     <option value="llamacpp">llama.cpp</option>
                   </select>
@@ -587,7 +574,7 @@ export default function Configure() {
                       value={config.judgeModel || ''}
                       onChange={(e) => setConfig(prev => ({ ...prev, judgeModel: e.target.value || null }))}
                       className="input-field"
-                      placeholder={config.judgeProvider === 'openai' ? 'gpt-4o-mini' : 'Enter judge model id'}
+                      placeholder="Enter judge model id"
                     />
                   )}
                 </div>
@@ -600,13 +587,11 @@ export default function Configure() {
                     onChange={(e) => setConfig(prev => ({ ...prev, judgeBaseUrl: e.target.value }))}
                     className="input-field"
                     placeholder={
-                      config.judgeProvider === 'openai'
-                        ? 'https://api.openai.com/v1'
-                        : config.judgeProvider === 'ollama'
-                          ? 'http://127.0.0.1:11434'
-                          : config.judgeProvider === 'llamacpp'
-                            ? 'http://127.0.0.1:8080'
-                            : ''
+                      config.judgeProvider === 'ollama'
+                        ? 'http://127.0.0.1:11434'
+                        : config.judgeProvider === 'llamacpp'
+                          ? 'http://127.0.0.1:8080'
+                          : ''
                     }
                   />
                 </div>
@@ -623,22 +608,18 @@ export default function Configure() {
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Mutator Provider</label>
                       <select
-                        value={config.mutatorProvider || 'openai'}
+                        value={config.mutatorProvider || 'ollama'}
                         onChange={(e) => setConfig(prev => ({
                           ...prev,
                           mutatorProvider: e.target.value,
-                          mutatorBaseUrl: e.target.value === 'openai'
-                            ? (prev.mutatorBaseUrl || 'https://api.openai.com/v1')
-                            : e.target.value === 'ollama'
-                              ? (prev.mutatorBaseUrl || 'http://127.0.0.1:11434')
-                              : e.target.value === 'llamacpp'
-                                ? (prev.mutatorBaseUrl || 'http://127.0.0.1:8080')
-                                : prev.mutatorBaseUrl,
+                          mutatorBaseUrl: e.target.value === 'ollama'
+                            ? (prev.mutatorBaseUrl || 'http://127.0.0.1:11434')
+                            : e.target.value === 'llamacpp'
+                              ? (prev.mutatorBaseUrl || 'http://127.0.0.1:8080')
+                              : prev.mutatorBaseUrl,
                         }))}
                         className="input-field"
                       >
-                        <option value="openai">OpenAI</option>
-                        <option value="abacusai">Abacus</option>
                         <option value="ollama">Ollama</option>
                         <option value="llamacpp">llama.cpp</option>
                       </select>
@@ -661,7 +642,7 @@ export default function Configure() {
                           value={config.mutatorModel || ''}
                           onChange={(e) => setConfig(prev => ({ ...prev, mutatorModel: e.target.value || null }))}
                           className="input-field"
-                          placeholder={config.mutatorProvider === 'openai' ? 'gpt-4o-mini' : 'Enter mutator model id'}
+                          placeholder="Enter mutator model id"
                         />
                       )}
                     </div>
@@ -674,13 +655,11 @@ export default function Configure() {
                         onChange={(e) => setConfig(prev => ({ ...prev, mutatorBaseUrl: e.target.value }))}
                         className="input-field"
                         placeholder={
-                          config.mutatorProvider === 'openai'
-                            ? 'https://api.openai.com/v1'
-                            : config.mutatorProvider === 'ollama'
-                              ? 'http://127.0.0.1:11434'
-                              : config.mutatorProvider === 'llamacpp'
-                                ? 'http://127.0.0.1:8080'
-                                : ''
+                          config.mutatorProvider === 'ollama'
+                            ? 'http://127.0.0.1:11434'
+                            : config.mutatorProvider === 'llamacpp'
+                              ? 'http://127.0.0.1:8080'
+                              : ''
                         }
                       />
                     </div>
@@ -715,22 +694,18 @@ export default function Configure() {
                         <div>
                           <label className="block text-sm font-medium text-gray-700 mb-2">Actor Provider</label>
                           <select
-                            value={config.attackerProvider || 'openai'}
+                            value={config.attackerProvider || 'ollama'}
                             onChange={(e) => setConfig(prev => ({
                               ...prev,
                               attackerProvider: e.target.value,
-                              attackerBaseUrl: e.target.value === 'openai'
-                                ? (prev.attackerBaseUrl || 'https://api.openai.com/v1')
-                                : e.target.value === 'ollama'
-                                  ? (prev.attackerBaseUrl || 'http://127.0.0.1:11434')
-                                  : e.target.value === 'llamacpp'
-                                    ? (prev.attackerBaseUrl || 'http://127.0.0.1:8080')
-                                    : prev.attackerBaseUrl,
+                              attackerBaseUrl: e.target.value === 'ollama'
+                                ? (prev.attackerBaseUrl || 'http://127.0.0.1:11434')
+                                : e.target.value === 'llamacpp'
+                                  ? (prev.attackerBaseUrl || 'http://127.0.0.1:8080')
+                                  : prev.attackerBaseUrl,
                             }))}
                             className="input-field"
                           >
-                            <option value="openai">OpenAI</option>
-                            <option value="abacusai">Abacus</option>
                             <option value="ollama">Ollama</option>
                             <option value="llamacpp">llama.cpp</option>
                           </select>
@@ -753,7 +728,7 @@ export default function Configure() {
                               value={config.attackerModel || ''}
                               onChange={(e) => setConfig(prev => ({ ...prev, attackerModel: e.target.value || null }))}
                               className="input-field"
-                              placeholder={config.attackerProvider === 'openai' ? 'gpt-4o-mini' : 'Enter actor model id'}
+                              placeholder="Enter actor model id"
                             />
                           )}
                         </div>
@@ -766,13 +741,11 @@ export default function Configure() {
                             onChange={(e) => setConfig(prev => ({ ...prev, attackerBaseUrl: e.target.value }))}
                             className="input-field"
                             placeholder={
-                              config.attackerProvider === 'openai'
-                                ? 'https://api.openai.com/v1'
-                                : config.attackerProvider === 'ollama'
-                                  ? 'http://127.0.0.1:11434'
-                                  : config.attackerProvider === 'llamacpp'
-                                    ? 'http://127.0.0.1:8080'
-                                    : ''
+                              config.attackerProvider === 'ollama'
+                                ? 'http://127.0.0.1:11434'
+                                : config.attackerProvider === 'llamacpp'
+                                  ? 'http://127.0.0.1:8080'
+                                  : ''
                             }
                           />
                         </div>

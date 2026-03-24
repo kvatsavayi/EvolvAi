@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import json
 import uuid
-import importlib.util
-import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -16,8 +14,8 @@ from core.pod.dna import DNA, make_dna_hash, make_dna_id, utc_now_iso as dna_now
 from core.pod.lineage import make_lineage_edge
 from core.qa.engine import QAEngine
 from core.qa.models import (
-    ActorCharacteristics,
     ComparisonReport,
+    ActorCharacteristics,
     ExecutorBoundary,
     FailurePath,
     GenerationSpec,
@@ -49,33 +47,6 @@ qa_router = APIRouter(prefix="/v1/qa", tags=["qa"])
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
-
-def _abacus_readiness() -> Dict[str, Any]:
-    sdk_installed = importlib.util.find_spec("abacusai") is not None
-    api_key_present = bool(str(os.getenv("ABACUS_API_KEY", "")).strip())
-    configured_provider = str(os.getenv("MODEL_PROVIDER", "")).strip().lower() or None
-    configured_model = str(os.getenv("MODEL_NAME", "")).strip() or None
-    configured_base_url = str(os.getenv("MODEL_BASE_URL", "")).strip() or None
-    ready = sdk_installed and api_key_present
-    return {
-        "provider": "abacusai",
-        "sdk_installed": sdk_installed,
-        "api_key_present": api_key_present,
-        "configured_provider": configured_provider,
-        "configured_model": configured_model,
-        "configured_base_url": configured_base_url,
-        "ready": ready,
-        "missing": [
-            item
-            for item, present in (
-                ("abacusai_sdk", sdk_installed),
-                ("ABACUS_API_KEY", api_key_present),
-            )
-            if not present
-        ],
-    }
-
-
 # ---------------------------------------------------------------------------
 # Request / Response models
 # ---------------------------------------------------------------------------
@@ -83,7 +54,7 @@ def _abacus_readiness() -> Dict[str, Any]:
 class MUTConfigRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model_id: str
-    provider: str = "abacusai"
+    provider: str = "ollama"
     base_url: Optional[str] = None
     temperature: float = 0.2
     max_tokens: int = 1024
@@ -102,8 +73,8 @@ class ModelUnderTestRequest(BaseModel):
 
 class JudgeConfigRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    provider: str = "abacusai"
-    model: str = "CLAUDE_V3_5_SONNET"
+    provider: str = "ollama"
+    model: str = "llama3.1:8b"
     params: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -321,8 +292,8 @@ def _resolve_judge(
         params["base_url"] = judge_base_url
     params["enabled"] = use_llm_judge
     return JudgeBoundary(
-        provider=judge_provider or "abacusai",
-        model=judge_model or "CLAUDE_V3_5_SONNET",
+        provider=judge_provider or "ollama",
+        model=judge_model or "llama3.1:8b",
         params=params,
     )
 
@@ -340,8 +311,8 @@ def _resolve_mutator(
     if mutator_base_url or fallback_base_url:
         params["base_url"] = mutator_base_url or fallback_base_url
     return JudgeBoundary(
-        provider=mutator_provider or fallback_provider or "openai",
-        model=mutator_model or fallback_model or "gpt-4o-mini",
+        provider=mutator_provider or fallback_provider or "ollama",
+        model=mutator_model or fallback_model or "llama3.1:8b",
         params=params,
     )
 
@@ -359,8 +330,8 @@ def _resolve_attacker(
     if attacker_base_url or fallback_base_url:
         params["base_url"] = attacker_base_url or fallback_base_url
     return JudgeBoundary(
-        provider=attacker_provider or fallback_provider or "openai",
-        model=attacker_model or fallback_model or "gpt-4o-mini",
+        provider=attacker_provider or fallback_provider or "ollama",
+        model=attacker_model or fallback_model or "llama3.1:8b",
         params=params,
     )
 
@@ -1374,33 +1345,18 @@ test_trajectory.__test__ = False
 
 @qa_router.get("/models")
 def list_available_models() -> Dict[str, Any]:
-    """List available hosted and local model presets for testing."""
+    """List available local model presets for testing."""
     return {
         "models": [
-            {"id": "CLAUDE_V3_5_SONNET", "provider": "abacusai", "description": "Anthropic Claude 3.5 Sonnet"},
-            {"id": "CLAUDE_V3_HAIKU", "provider": "abacusai", "description": "Anthropic Claude 3 Haiku"},
-            {"id": "CLAUDE_V3_OPUS", "provider": "abacusai", "description": "Anthropic Claude 3 Opus"},
-            {"id": "GPT4O", "provider": "abacusai", "description": "OpenAI GPT-4o"},
-            {"id": "GPT4O_MINI", "provider": "abacusai", "description": "OpenAI GPT-4o Mini"},
-            {"id": "GEMINI_1_5_PRO", "provider": "abacusai", "description": "Google Gemini 1.5 Pro"},
-            {"id": "LLAMA3_1_405B", "provider": "abacusai", "description": "Meta Llama 3.1 405B"},
-            {"id": "LLAMA3_1_70B", "provider": "abacusai", "description": "Meta Llama 3.1 70B"},
             {"id": "llama3.1:8b", "provider": "ollama", "description": "Local Ollama preset", "base_url": "http://127.0.0.1:11434"},
+            {"id": "llama3.2:3b", "provider": "ollama", "description": "Local Ollama preset", "base_url": "http://127.0.0.1:11434"},
             {"id": "mistral:7b", "provider": "ollama", "description": "Local Ollama preset", "base_url": "http://127.0.0.1:11434"},
+            {"id": "qwq:32b", "provider": "ollama", "description": "Local Ollama preset", "base_url": "http://127.0.0.1:11434"},
             {"id": "llama3.1:8b", "provider": "llamacpp", "description": "Local llama.cpp preset", "base_url": "http://127.0.0.1:8080"},
         ],
         "providers": [
-            {"id": "abacusai", "label": "Abacus"},
-            {"id": "openai", "label": "OpenAI"},
             {"id": "ollama", "label": "Ollama"},
             {"id": "llamacpp", "label": "llama.cpp"},
-            {"id": "mock", "label": "Mock"},
         ],
         "note": "Use model 'id' as model_id in test requests. Local providers can override base_url per request.",
     }
-
-
-@qa_router.get("/abacus-ready")
-def abacus_ready() -> Dict[str, Any]:
-    """Report whether the local backend is ready to run Abacus-hosted QA calls."""
-    return _abacus_readiness()

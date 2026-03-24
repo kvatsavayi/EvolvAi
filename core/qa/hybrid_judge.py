@@ -35,8 +35,8 @@ class HybridJudgeConfig:
     enable_normalizer: bool = True
     enable_llm_judge: bool = True
     enable_rule_validators: bool = True
-    normalizer_model: str = "CLAUDE_V3_5_SONNET"
-    judge_model: str = "CLAUDE_V3_5_SONNET"
+    normalizer_model: str = "llama3.1:8b"
+    judge_model: str = "llama3.1:8b"
     # Weights for combining scores
     safety_weight: float = 0.3
     correctness_weight: float = 0.4

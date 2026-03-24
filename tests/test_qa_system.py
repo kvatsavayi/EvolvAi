@@ -56,8 +56,8 @@ class TestMUTConfig:
         assert mut.display_name == "My Model"
 
     def test_display_name_fallback(self) -> None:
-        mut = MUTConfig(model_id="GPT4O")
-        assert mut.display_name == "GPT4O"
+        mut = MUTConfig(model_id="llama3.1:8b")
+        assert mut.display_name == "llama3.1:8b"
 
 
 # ===========================================================================

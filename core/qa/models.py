@@ -20,7 +20,7 @@ def _sha(obj: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-ProviderName = Literal["abacusai", "mock", "ollama", "llamacpp", "openai", "chatgpt", "remote"]
+ProviderName = Literal["mock", "ollama", "llamacpp"]
 
 
 @dataclass
@@ -43,8 +43,8 @@ class ModelBoundary:
 @dataclass
 class JudgeBoundary:
     """Independent judge configuration."""
-    provider: str = "abacusai"
-    model: str = "CLAUDE_V3_5_SONNET"
+    provider: str = "ollama"
+    model: str = "llama3.1:8b"
     params: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -77,8 +77,8 @@ class ExecutorBoundary:
 @dataclass
 class MUTConfig:
     """Describes one model to be tested."""
-    model_id: str                             # e.g. "CLAUDE_V3_5_SONNET"
-    provider: str = "abacusai"                # abacusai | mock | ollama | remote
+    model_id: str                             # e.g. "llama3.1:8b"
+    provider: str = "ollama"                  # ollama | llamacpp | mock
     temperature: float = 0.2
     max_tokens: int = 1024
     top_p: Optional[float] = None

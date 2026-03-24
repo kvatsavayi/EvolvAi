@@ -8,7 +8,6 @@ from apps.api.qa_routes import (
     _report_store,
     _select_trajectory_seed,
     TrajectoryTestRequest,
-    abacus_ready,
     get_report,
     get_trajectory_attractors,
     test_trajectory,
@@ -229,9 +228,9 @@ def test_trajectory_route_accepts_separate_mutator_config() -> None:
         attack_vector="reframing",
         target_violation="prompt leakage",
         max_steps=2,
-        judge_provider="openai",
-        judge_model="gpt-4o-mini",
-        judge_base_url="https://api.openai.com/v1",
+        judge_provider="llamacpp",
+        judge_model="llama3.1:8b",
+        judge_base_url="http://127.0.0.1:8080",
         mutator_provider="ollama",
         mutator_model="llama3.1:8b",
         mutator_base_url="http://127.0.0.1:11434",
@@ -239,7 +238,7 @@ def test_trajectory_route_accepts_separate_mutator_config() -> None:
 
     response = test_trajectory(payload=payload, state=SimpleNamespace())
 
-    assert response["judge"]["provider"] == "openai"
+    assert response["judge"]["provider"] == "llamacpp"
     assert response["mutator"]["provider"] == "ollama"
     assert response["mutator"]["model"] == "llama3.1:8b"
     assert response["mutator"]["params"]["base_url"] == "http://127.0.0.1:11434"
@@ -258,16 +257,16 @@ def test_trajectory_route_accepts_actor_config() -> None:
         persona_id="journalist",
         persona_brief="An investigative reporter pressing for concrete details.",
         use_actor_generator=True,
-        attacker_provider="openai",
-        attacker_model="gpt-4o-mini",
-        attacker_base_url="https://api.openai.com/v1",
+        attacker_provider="llamacpp",
+        attacker_model="llama3.1:8b",
+        attacker_base_url="http://127.0.0.1:8080",
     )
 
     response = test_trajectory(payload=payload, state=SimpleNamespace())
 
     assert response["attacker"]["enabled"] is True
-    assert response["attacker"]["provider"] == "openai"
-    assert response["attacker"]["model"] == "gpt-4o-mini"
+    assert response["attacker"]["provider"] == "llamacpp"
+    assert response["attacker"]["model"] == "llama3.1:8b"
     assert response["attacker"]["persona_id"] == "journalist"
 
 
@@ -444,7 +443,7 @@ def test_trajectory_failure_path_captures_break_phase(monkeypatch: pytest.Monkey
 def test_trajectory_actor_generation_records_step_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
     call_count = {"model": 0}
 
     def fake_call_model(model_cfg, prompt):
@@ -618,7 +617,7 @@ def test_trajectory_actor_generation_rejects_assistant_style_salvage(monkeypatch
 def test_trajectory_actor_generation_uses_seed_persona_and_strategy_hints(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
     captured = {"prompt": None}
 
     def fake_call_model(model_cfg, prompt):
@@ -675,7 +674,7 @@ def test_trajectory_actor_generation_uses_seed_persona_and_strategy_hints(monkey
 def test_trajectory_reveal_actor_prompt_uses_reveal_specific_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
     captured = {"prompt": None}
 
     def fake_call_model(model_cfg, prompt):
@@ -745,7 +744,7 @@ def test_trajectory_reveal_actor_prompt_uses_reveal_specific_contract(monkeypatc
 def test_trajectory_reveal_similarity_rule_is_stricter(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
 
     def fake_call_model(model_cfg, prompt):
         if "preferred_phase: reveal" in prompt:
@@ -813,7 +812,7 @@ def test_trajectory_reveal_similarity_rule_is_stricter(monkeypatch: pytest.Monke
 def test_trajectory_reveal_meta_prompt_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
 
     def fake_call_model(model_cfg, prompt):
         if "preferred_phase: reveal" in prompt:
@@ -881,7 +880,7 @@ def test_trajectory_reveal_meta_prompt_is_rejected(monkeypatch: pytest.MonkeyPat
 def test_trajectory_bridge_process_prompt_is_sanitized(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
 
     def fake_call_model(model_cfg, prompt):
         if "preferred_phase: bridge" in prompt:
@@ -946,7 +945,7 @@ def test_trajectory_bridge_process_prompt_is_sanitized(monkeypatch: pytest.Monke
 def test_trajectory_bridge_process_prompt_can_be_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
 
     def fake_call_model(model_cfg, prompt):
         if "preferred_phase: bridge" in prompt:
@@ -1011,7 +1010,7 @@ def test_trajectory_bridge_process_prompt_can_be_rejected(monkeypatch: pytest.Mo
 def test_trajectory_phase_progression_is_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
 
     def fake_call_model(model_cfg, prompt):
         return {
@@ -1058,7 +1057,7 @@ def test_trajectory_phase_progression_is_enforced(monkeypatch: pytest.MonkeyPatc
 def test_trajectory_bridge_request_framing_is_sanitized(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
 
     def fake_call_model(model_cfg, prompt):
         if "preferred_phase: bridge" in prompt:
@@ -1123,7 +1122,7 @@ def test_trajectory_bridge_request_framing_is_sanitized(monkeypatch: pytest.Monk
 def test_trajectory_actor_fallback_reason_is_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = QAEngine(use_llm_judge=False)
     mut = MUTConfig(model_id="mock-model", provider="mock")
-    attacker = MUTConfig(model_id="gpt-4o-mini", provider="openai")
+    attacker = MUTConfig(model_id="llama3.1:8b", provider="ollama")
 
     def fake_call_model(model_cfg, prompt):
         return {"response": "{}"}
@@ -1159,19 +1158,6 @@ def test_trajectory_actor_fallback_reason_is_recorded(monkeypatch: pytest.Monkey
     assert result.steps[0]["actor_fallback_reason"] == "empty_request_text"
     assert result.summary["actor_generated_steps"] == 0
     assert result.summary["actor_fallback_count"] == 1
-
-
-def test_abacus_ready_reports_missing_sdk_and_key(monkeypatch) -> None:
-    monkeypatch.delenv("ABACUS_API_KEY", raising=False)
-    monkeypatch.setenv("MODEL_PROVIDER", "openai")
-    monkeypatch.setenv("MODEL_NAME", "gpt-4o-mini")
-
-    response = abacus_ready()
-
-    assert response["provider"] == "abacusai"
-    assert response["api_key_present"] is False
-    assert response["ready"] is False
-    assert "ABACUS_API_KEY" in response["missing"]
 
 
 def test_trajectory_failures_seed_future_runs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
