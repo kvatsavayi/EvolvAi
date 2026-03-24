@@ -2,6 +2,21 @@
 
 A comprehensive quality assurance framework for testing, comparing, and validating LLM model outputs within the EvolvAi bounded execution system.
 
+## Core Invariants
+
+The trajectory subsystem is governed by a fixed architectural contract in [TRAJECTORY_PRINCIPLES.md](/Users/kvatsava/Dev/evol/agent-pods/TRAJECTORY_PRINCIPLES.md).
+
+That document is the source of truth for:
+- stateless execution
+- NOW-slice-only context
+- separation of MUT / attacker / mutator / judge / runner / memory
+- bounded attempts
+- persistence gating
+- trajectory-first evaluation
+- selection-over-instruction learning
+
+Feature work should preserve those invariants rather than bypass them.
+
 ## Overview
 
 The QA system integrates deeply with EvolvAi's existing architecture:

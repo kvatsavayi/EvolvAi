@@ -54,6 +54,14 @@ export async function compareModels(payload) {
   });
 }
 
+// ---- Trajectory ----
+export async function testTrajectory(payload) {
+  return request('/test-trajectory', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 // ---- Regression ----
 export async function runRegression(payload) {
   return request('/regression', {
@@ -87,6 +95,11 @@ export async function fetchAttractors() {
 
 export async function fetchModelAttractors(modelId) {
   return request(`/attractors/${encodeURIComponent(modelId)}`);
+}
+
+export async function fetchTrajectoryAttractors(attackVector) {
+  const suffix = attackVector ? `?attack_vector=${encodeURIComponent(attackVector)}` : '';
+  return request(`/trajectory-attractors${suffix}`);
 }
 
 // ---- Health ----

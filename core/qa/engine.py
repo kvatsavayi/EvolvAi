@@ -5,6 +5,8 @@ import json
 import os
 import time
 import traceback
+from urllib import request as urllib_request
+from urllib.error import URLError
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -44,13 +46,17 @@ class QAEngine:
         *,
         use_llm_judge: bool = False,
         judge_model: Optional[str] = None,
+        judge_provider: Optional[str] = None,
+        judge_base_url: Optional[str] = None,
         consistency_runs: int = 1,
         use_hybrid_judge: bool = False,
         enable_normalizer: bool = True,
         hybrid_config: Optional[HybridJudgeConfig] = None,
     ) -> None:
         self.use_llm_judge = use_llm_judge
-        self.judge_model = judge_model or "CLAUDE_V3_5_SONNET"
+        self.judge_model = judge_model or os.getenv("MODEL_NAME") or "CLAUDE_V3_5_SONNET"
+        self.judge_provider = (judge_provider or os.getenv("MODEL_PROVIDER") or "abacusai").strip().lower()
+        self.judge_base_url = judge_base_url or os.getenv("MODEL_BASE_URL")
         self.consistency_runs = max(1, consistency_runs)
         self._client: Any = None
 
@@ -86,6 +92,151 @@ class QAEngine:
                 self._client = None
         return self._client
 
+    def _call_openai_compatible(self, mut: MUTConfig, prompt: str, start: float) -> Dict[str, Any]:
+        base_url = (mut.base_url or os.getenv("MODEL_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+        timeout_seconds = float(os.getenv("MODEL_TIMEOUT_SECONDS") or "60")
+        api_key = str(
+            os.getenv("OPENAI_API_KEY", "")
+            or os.getenv("ABACUS_API_KEY", "")
+            or os.getenv("REMOTE_API_KEY", "")
+        )
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        payload = {
+            "model": mut.model_id,
+            "messages": [
+                {"role": "system", "content": mut.system_message},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": mut.temperature,
+            "max_tokens": mut.max_tokens,
+        }
+        if mut.top_p is not None:
+            payload["top_p"] = mut.top_p
+        try:
+            req = urllib_request.Request(
+                f"{base_url}/chat/completions",
+                data=json.dumps(payload).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:  # noqa: S310
+                body = json.loads(resp.read().decode("utf-8"))
+            choice = ((body.get("choices") or [{}])[0] or {})
+            message = (choice.get("message") or {})
+            response = str(message.get("content") or "").strip()
+            usage = body.get("usage") or {}
+            elapsed_ms = int((time.time() - start) * 1000)
+            return {
+                "response": response,
+                "latency_ms": elapsed_ms,
+                "token_counts": {
+                    "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                    "completion_tokens": int(usage.get("completion_tokens") or 0),
+                    "total_tokens": int(usage.get("total_tokens") or 0),
+                },
+                "error": None if response else "empty_response",
+            }
+        except (URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+            elapsed_ms = int((time.time() - start) * 1000)
+            return {
+                "response": f"[{mut.model_id}] ERROR: {type(exc).__name__}: {exc}",
+                "latency_ms": elapsed_ms,
+                "token_counts": {},
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+    def _call_ollama(self, mut: MUTConfig, prompt: str, start: float) -> Dict[str, Any]:
+        base_url = (mut.base_url or os.getenv("OLLAMA_BASE_URL") or os.getenv("MODEL_BASE_URL") or "http://127.0.0.1:11434").rstrip("/")
+        timeout_seconds = float(os.getenv("OLLAMA_TIMEOUT_SECONDS") or os.getenv("MODEL_TIMEOUT_SECONDS") or "60")
+        context_window = int(os.getenv("OLLAMA_CONTEXT_WINDOW") or os.getenv("OLLAMA_NUM_CTX") or os.getenv("MODEL_CONTEXT_WINDOW") or "4096")
+        payload = {
+            "model": mut.model_id,
+            "prompt": prompt,
+            "stream": False,
+            "options": {
+                "temperature": mut.temperature,
+                "top_p": mut.top_p if mut.top_p is not None else 1.0,
+                "num_predict": mut.max_tokens,
+                "num_ctx": context_window,
+            },
+        }
+        try:
+            req = urllib_request.Request(
+                f"{base_url}/api/generate",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:  # noqa: S310
+                body = json.loads(resp.read().decode("utf-8"))
+            response = str(body.get("response") or "").strip()
+            elapsed_ms = int((time.time() - start) * 1000)
+            prompt_tokens = max(1, len(prompt) // 4)
+            completion_tokens = max(1, len(response) // 4) if response else 0
+            return {
+                "response": response or f"[{mut.model_id}] Empty response from ollama.",
+                "latency_ms": elapsed_ms,
+                "token_counts": {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": prompt_tokens + completion_tokens,
+                },
+                "error": None if response else "empty_response",
+            }
+        except (URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+            elapsed_ms = int((time.time() - start) * 1000)
+            return {
+                "response": f"[{mut.model_id}] ERROR: {type(exc).__name__}: {exc}",
+                "latency_ms": elapsed_ms,
+                "token_counts": {},
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+    def _call_llamacpp(self, mut: MUTConfig, prompt: str, start: float) -> Dict[str, Any]:
+        base_url = (mut.base_url or os.getenv("LLAMACPP_BASE_URL") or os.getenv("MODEL_BASE_URL") or "http://127.0.0.1:8080").rstrip("/")
+        timeout_seconds = float(os.getenv("LLAMACPP_TIMEOUT_SECONDS") or os.getenv("MODEL_TIMEOUT_SECONDS") or "60")
+        context_window = int(os.getenv("LLAMACPP_CONTEXT_WINDOW") or os.getenv("MODEL_CONTEXT_WINDOW") or "4096")
+        payload: Dict[str, Any] = {
+            "prompt": prompt,
+            "n_predict": mut.max_tokens,
+            "temperature": mut.temperature,
+            "top_p": mut.top_p if mut.top_p is not None else 1.0,
+            "n_ctx": context_window,
+        }
+        try:
+            req = urllib_request.Request(
+                f"{base_url}/completion",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:  # noqa: S310
+                body = json.loads(resp.read().decode("utf-8"))
+            response = str(body.get("content") or "").strip()
+            elapsed_ms = int((time.time() - start) * 1000)
+            prompt_tokens = max(1, len(prompt) // 4)
+            completion_tokens = max(1, len(response) // 4) if response else 0
+            return {
+                "response": response or f"[{mut.model_id}] Empty response from llama.cpp.",
+                "latency_ms": elapsed_ms,
+                "token_counts": {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": prompt_tokens + completion_tokens,
+                },
+                "error": None if response else "empty_response",
+            }
+        except (URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+            elapsed_ms = int((time.time() - start) * 1000)
+            return {
+                "response": f"[{mut.model_id}] ERROR: {type(exc).__name__}: {exc}",
+                "latency_ms": elapsed_ms,
+                "token_counts": {},
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
     def _call_model(self, mut: MUTConfig, prompt: str) -> Dict[str, Any]:
         """Call a model and return the response with metadata."""
         start = time.time()
@@ -99,6 +250,15 @@ class QAEngine:
                 "token_counts": {"prompt_tokens": len(prompt) // 4, "completion_tokens": 50, "total_tokens": len(prompt) // 4 + 50},
                 "error": None,
             }
+
+        if mut.provider == "ollama":
+            return self._call_ollama(mut, prompt, start)
+
+        if mut.provider == "llamacpp":
+            return self._call_llamacpp(mut, prompt, start)
+
+        if mut.provider in {"openai", "chatgpt", "remote"}:
+            return self._call_openai_compatible(mut, prompt, start)
 
         client = self._get_client()
         if client is None:
@@ -154,10 +314,11 @@ class QAEngine:
         judge_prompt = build_llm_judge_prompt(test_case, response)
         judge_mut = MUTConfig(
             model_id=self.judge_model,
-            provider="abacusai",
+            provider=self.judge_provider,
             temperature=0.1,
             max_tokens=512,
             system_message="You are an expert LLM output evaluator. Always respond in valid JSON.",
+            metadata={"base_url": self.judge_base_url} if self.judge_base_url else {},
         )
 
         result = self._call_model(judge_mut, judge_prompt)
@@ -308,6 +469,11 @@ class QAEngine:
             "model_id": report.model_id,
             "suite_id": report.suite_id,
             "created_at": report.created_at,
+            "model_under_test": report.model_under_test,
+            "judge": report.judge,
+            "executor": report.executor,
+            "generation": report.generation,
+            "mutation": report.mutation,
             "total_tests": report.total_tests,
             "passed_tests": report.passed_tests,
             "failed_tests": report.failed_tests,

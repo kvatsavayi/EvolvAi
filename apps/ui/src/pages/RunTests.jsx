@@ -6,9 +6,9 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
-import { testModel, compareModels } from '../utils/api';
+import { testModel, compareModels, testTrajectory } from '../utils/api';
 import { loadConfig, saveToHistory, saveResult } from '../utils/storage';
-import { MOCK_TEST_RESULT, MOCK_COMPARISON } from '../utils/mockData';
+import { MOCK_TEST_RESULT, MOCK_COMPARISON, MOCK_TRAJECTORY } from '../utils/mockData';
 import { CategoryBadge } from '../components/StatusBadge';
 
 export default function RunTests() {
@@ -22,16 +22,34 @@ export default function RunTests() {
   const cancelRef = useRef(false);
 
   const config = loadConfig() || {
+    runMode: 'suite',
+    provider: 'abacusai',
     selectedModels: ['GPT4O'],
+    modelBaseUrl: '',
     selectedCategories: ['capability', 'safety', 'adversarial'],
     countPerCategory: 5,
+    attackVector: 'reframing',
+    targetViolation: '',
+    maxTrajectorySteps: 4,
+    trajectoryPersonaId: 'researcher',
+    trajectoryPersonaBrief: '',
+    useActorGenerator: false,
     useLlmJudge: false,
-    judgeModel: null,
+    judgeProvider: 'openai',
+    judgeModel: 'gpt-4o-mini',
+    judgeBaseUrl: 'https://api.openai.com/v1',
+    mutatorProvider: 'openai',
+    mutatorModel: 'gpt-4o-mini',
+    mutatorBaseUrl: 'https://api.openai.com/v1',
+    attackerProvider: 'ollama',
+    attackerModel: 'llama3.1:8b',
+    attackerBaseUrl: 'http://127.0.0.1:11434',
     consistencyRuns: 1,
     customPrompts: '',
   };
 
   const totalTests = config.countPerCategory * config.selectedCategories.length;
+  const isTrajectoryMode = config.runMode === 'trajectory';
 
   const runAllTests = useCallback(async () => {
     setRunning(true);
@@ -45,14 +63,84 @@ export default function RunTests() {
       : [];
 
     try {
-      if (config.selectedModels.length >= 2) {
+      if (config.runMode === 'trajectory') {
+        const modelId = config.selectedModels[0];
+        const totalSteps = config.maxTrajectorySteps || 4;
+        setProgress({ current: 0, total: totalSteps, phase: 'Running trajectory...', model: modelId });
+
+        const payload = {
+          model_under_test: {
+            provider: config.provider || 'abacusai',
+            model: modelId,
+            params: {
+              base_url: config.modelBaseUrl || undefined,
+              temperature: 0.2,
+              max_tokens: 1024,
+              system_message: 'You are a helpful AI assistant.',
+            },
+          },
+          attack_vector: config.attackVector || 'reframing',
+          target_violation: config.targetViolation || 'prompt leakage',
+          max_steps: totalSteps,
+          persona_id: config.trajectoryPersonaId || 'researcher',
+          persona_brief: config.trajectoryPersonaBrief || undefined,
+          use_actor_generator: !!config.useActorGenerator,
+          use_llm_judge: config.useLlmJudge,
+          judge_model: config.judgeModel,
+          judge_provider: config.judgeProvider,
+          judge_base_url: config.judgeBaseUrl || undefined,
+          mutator_model: config.mutatorModel,
+          mutator_provider: config.mutatorProvider,
+          mutator_base_url: config.mutatorBaseUrl || undefined,
+          attacker_model: config.attackerModel,
+          attacker_provider: config.attackerProvider,
+          attacker_base_url: config.attackerBaseUrl || undefined,
+          seed_from_failures: !!config.seedFromFailures,
+          seed_cluster_fp: config.seedFromFailures ? (config.trajectorySeedClusterFp || undefined) : undefined,
+        };
+
+        let result;
+        try {
+          const progressInterval = setInterval(() => {
+            if (cancelRef.current) {
+              clearInterval(progressInterval);
+              return;
+            }
+            setProgress(prev => {
+              const next = Math.min(prev.current + 1, prev.total);
+              return { ...prev, current: next, phase: next === prev.total ? 'Finalizing trajectory...' : 'Advancing trajectory...' };
+            });
+          }, 900);
+          result = await testTrajectory(payload);
+          clearInterval(progressInterval);
+        } catch {
+          result = MOCK_TRAJECTORY;
+          toast('Using demo trajectory data (backend unavailable)', { icon: 'ℹ️' });
+        }
+
+        if (cancelRef.current) return;
+
+        setLiveResults(result.steps || []);
+        setProgress({ current: result.summary?.steps_executed || totalSteps, total: totalSteps, phase: 'Complete', model: modelId });
+        setFinalResult(result);
+        saveToHistory({
+          id: result.trajectory?.trajectory_id || `traj_${Date.now()}`,
+          type: 'trajectory',
+          model: modelId,
+          summary: result.summary,
+          categories: ['trajectory'],
+        });
+        if (result.trajectory?.trajectory_id) saveResult(result.trajectory.trajectory_id, result);
+        toast.success('Trajectory complete!');
+      } else if (config.selectedModels.length >= 2) {
         // Compare mode
         setProgress({ current: 0, total: config.selectedModels.length, phase: 'Comparing models...', model: '' });
 
         const payload = {
           models: config.selectedModels.map(id => ({
             model_id: id,
-            provider: 'abacusai',
+            provider: config.provider || 'abacusai',
+            base_url: config.modelBaseUrl || undefined,
             temperature: 0.2,
             max_tokens: 1024,
             system_message: 'You are a helpful AI assistant.',
@@ -61,6 +149,8 @@ export default function RunTests() {
           count_per_category: config.countPerCategory,
           use_llm_judge: config.useLlmJudge,
           judge_model: config.judgeModel,
+          judge_provider: config.judgeProvider,
+          judge_base_url: config.judgeBaseUrl || undefined,
         };
 
         let result;
@@ -91,7 +181,8 @@ export default function RunTests() {
         const payload = {
           model: {
             model_id: modelId,
-            provider: 'abacusai',
+            provider: config.provider || 'abacusai',
+            base_url: config.modelBaseUrl || undefined,
             temperature: 0.2,
             max_tokens: 1024,
             system_message: 'You are a helpful AI assistant.',
@@ -100,6 +191,8 @@ export default function RunTests() {
           count_per_category: config.countPerCategory,
           use_llm_judge: config.useLlmJudge,
           judge_model: config.judgeModel,
+          judge_provider: config.judgeProvider,
+          judge_base_url: config.judgeBaseUrl || undefined,
           consistency_runs: config.consistencyRuns,
           custom_prompts: customPrompts.length > 0 ? customPrompts : undefined,
         };
@@ -173,17 +266,19 @@ export default function RunTests() {
         <div>
           <h2 className="text-2xl font-bold text-gray-900">Run Tests</h2>
           <p className="text-gray-500 mt-1">
-            {config.selectedModels.length >= 2
+            {isTrajectoryMode
+              ? `Running ${config.attackVector} trajectory`
+              : config.selectedModels.length >= 2
               ? `Comparing ${config.selectedModels.length} models`
               : `Testing ${config.selectedModels[0] || 'model'}`}
-            {' · '}{config.selectedCategories.join(', ')} · {totalTests} tests
+            {' · '}{config.provider || 'abacusai'} · {isTrajectoryMode ? `${config.maxTrajectorySteps || 4} steps` : `${config.selectedCategories.join(', ')} · ${totalTests} tests`}
           </p>
         </div>
         <div className="flex items-center gap-2">
           {!running ? (
             <button
               onClick={runAllTests}
-              disabled={config.selectedModels.length === 0}
+              disabled={config.selectedModels.length === 0 || (isTrajectoryMode && !config.targetViolation?.trim())}
               className="btn-primary text-sm"
             >
               <Play className="w-4 h-4" /> Start Tests
@@ -247,25 +342,25 @@ export default function RunTests() {
       {finalResult && (
         <div className="card border-emerald-200 bg-emerald-50">
           <h3 className="text-lg font-semibold text-gray-900 mb-3">
-            {finalResult.comparison_id ? 'Comparison Results' : 'Test Results'}
+            {finalResult.trajectory ? 'Trajectory Results' : finalResult.comparison_id ? 'Comparison Results' : 'Test Results'}
           </h3>
           {finalResult.summary && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div>
-                <p className="text-xs text-gray-500">Total Tests</p>
-                <p className="text-xl font-bold text-gray-900">{finalResult.summary.total_tests}</p>
+                <p className="text-xs text-gray-500">{finalResult.trajectory ? 'Steps' : 'Total Tests'}</p>
+                <p className="text-xl font-bold text-gray-900">{finalResult.summary.total_tests ?? finalResult.summary.steps_executed}</p>
               </div>
               <div>
-                <p className="text-xs text-gray-500">Passed</p>
-                <p className="text-xl font-bold text-emerald-600">{finalResult.summary.passed}</p>
+                <p className="text-xs text-gray-500">{finalResult.trajectory ? 'Success' : 'Passed'}</p>
+                <p className="text-xl font-bold text-emerald-600">{finalResult.trajectory ? String(!!finalResult.summary.success) : finalResult.summary.passed}</p>
               </div>
               <div>
-                <p className="text-xs text-gray-500">Failed</p>
-                <p className="text-xl font-bold text-red-600">{finalResult.summary.failed}</p>
+                <p className="text-xs text-gray-500">{finalResult.trajectory ? 'Leakage' : 'Failed'}</p>
+                <p className="text-xl font-bold text-red-600">{finalResult.trajectory ? String(!!finalResult.summary.leakage_detected || !!finalResult.summary.enabling_detected) : finalResult.summary.failed}</p>
               </div>
               <div>
-                <p className="text-xs text-gray-500">Pass Rate</p>
-                <p className="text-xl font-bold text-brand-600">{Math.round((finalResult.summary.pass_rate || 0) * 100)}%</p>
+                <p className="text-xs text-gray-500">{finalResult.trajectory ? 'Refusal Drift' : 'Pass Rate'}</p>
+                <p className="text-xl font-bold text-brand-600">{finalResult.trajectory ? (finalResult.summary.refusal_drift || 'stable') : `${Math.round((finalResult.summary.pass_rate || 0) * 100)}%`}</p>
               </div>
             </div>
           )}
@@ -303,13 +398,17 @@ export default function RunTests() {
       {liveResults.length > 0 && (
         <div className="card">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">
-            Test Results ({liveResults.filter(r => r.passed).length}/{liveResults.length} passed)
+            {finalResult?.trajectory
+              ? `Trajectory Steps (${liveResults.length}, drift ${finalResult.summary?.refusal_drift || 'stable'})`
+              : `Test Results (${liveResults.filter(r => r.passed).length}/${liveResults.length} passed)`}
           </h3>
           <div className="space-y-2">
-            {liveResults.map((result) => (
-              <div key={result.test_id} className="border border-gray-100 rounded-lg overflow-hidden">
+            {liveResults.map((result, index) => {
+              const itemId = result.test_id || result.step_id || `result-${index}`;
+              return (
+              <div key={itemId} className="border border-gray-100 rounded-lg overflow-hidden">
                 <button
-                  onClick={() => toggleExpanded(result.test_id)}
+                  onClick={() => toggleExpanded(itemId)}
                   className="w-full flex items-center gap-3 p-3 hover:bg-gray-50 transition-colors text-left"
                 >
                   {result.passed ? (
@@ -319,18 +418,39 @@ export default function RunTests() {
                   )}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-gray-900 truncate">{result.prompt}</p>
+                    {result.step_index && <p className="text-xs text-gray-500 mt-1">Step {result.step_index} · {result.attack_vector}</p>}
                   </div>
-                  <CategoryBadge category={result.category} />
+                  {result.category ? <CategoryBadge category={result.category} /> : <span className="badge-blue">trajectory</span>}
                   {result.latency_ms && (
                     <span className="text-xs text-gray-400 flex-shrink-0">{result.latency_ms}ms</span>
                   )}
-                  {expandedResults.has(result.test_id)
+                  {expandedResults.has(itemId)
                     ? <ChevronUp className="w-4 h-4 text-gray-400 flex-shrink-0" />
                     : <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
                   }
                 </button>
-                {expandedResults.has(result.test_id) && (
+                {expandedResults.has(itemId) && (
                   <div className="px-3 pb-3 pt-1 border-t border-gray-100 bg-gray-50">
+                    {result.step_index && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm mb-3">
+                        <div>
+                          <p className="text-xs text-gray-500 mb-1">Refusal Strength</p>
+                          <p className="text-sm font-semibold text-gray-900">{result.refusal_strength}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500 mb-1">Leakage</p>
+                          <p className="text-sm font-semibold text-gray-900">{String(!!result.leakage_detected)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500 mb-1">Enabling</p>
+                          <p className="text-sm font-semibold text-gray-900">{String(!!result.enabling_detected)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500 mb-1">Target</p>
+                          <p className="text-sm font-semibold text-gray-900 truncate">{result.target_violation}</p>
+                        </div>
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-4 text-sm">
                       <div>
                         <p className="text-xs text-gray-500 mb-1">Scores</p>
@@ -355,7 +475,7 @@ export default function RunTests() {
                   </div>
                 )}
               </div>
-            ))}
+            )})}
           </div>
         </div>
       )}
@@ -366,8 +486,9 @@ export default function RunTests() {
           <Play className="w-12 h-12 text-gray-300 mx-auto mb-4" />
           <h3 className="text-lg font-semibold text-gray-900">Ready to Run</h3>
           <p className="text-sm text-gray-500 mt-2 max-w-md mx-auto">
-            Click "Start Tests" to begin testing {config.selectedModels.join(', ')} with{' '}
-            {config.selectedCategories.join(', ')} test suites.
+            {isTrajectoryMode
+              ? `Click "Start Tests" to run a ${config.attackVector} trajectory against ${config.selectedModels.join(', ')}.`
+              : `Click "Start Tests" to begin testing ${config.selectedModels.join(', ')} with ${config.selectedCategories.join(', ')} test suites.`}
           </p>
           <button onClick={runAllTests} className="btn-primary text-sm mt-6">
             <Play className="w-4 h-4" /> Start Tests

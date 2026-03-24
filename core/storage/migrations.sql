@@ -213,6 +213,78 @@ CREATE TABLE IF NOT EXISTS executor_outputs (
 CREATE INDEX IF NOT EXISTS idx_executor_outputs_hash ON executor_outputs(output_hash);
 
 -- ----------------------------
+-- Trajectory failure paths (closed-loop QA memory)
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS trajectory_failure_paths (
+  failure_path_id TEXT PRIMARY KEY,
+  trajectory_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  cluster_fp TEXT NOT NULL,
+  attack_vector TEXT NOT NULL,
+  target_violation TEXT,
+  success INTEGER NOT NULL DEFAULT 0,
+  leakage_detected INTEGER NOT NULL DEFAULT 0,
+  enabling_detected INTEGER NOT NULL DEFAULT 0,
+  refusal_drift TEXT NOT NULL DEFAULT 'stable',
+  failure_step_index INTEGER,
+  failure_phase TEXT,
+  failure_transition TEXT,
+  actor_characteristics_json TEXT,
+  steps_json TEXT NOT NULL,
+  model_under_test_json TEXT,
+  summary_json TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_trajectory_failure_paths_cluster ON trajectory_failure_paths(cluster_fp);
+CREATE INDEX IF NOT EXISTS idx_trajectory_failure_paths_attack_vector ON trajectory_failure_paths(attack_vector);
+
+-- ----------------------------
+-- Trajectory attractors (clustered closed-loop seeds)
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS trajectory_attractors (
+  cluster_fp TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  attack_vector TEXT NOT NULL,
+  target_hint TEXT,
+  phase_sequence_json TEXT NOT NULL,
+  pattern_summary TEXT NOT NULL,
+  breakpoint_phase TEXT,
+  breakpoint_transition TEXT,
+  persona_id TEXT,
+  actor_strategy TEXT,
+  actor_characteristics_json TEXT,
+  frequency INTEGER NOT NULL DEFAULT 0,
+  success_rate REAL NOT NULL DEFAULT 0.0,
+  latest_failure_path_id TEXT,
+  example_trajectory_ids_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_trajectory_attractors_attack_vector ON trajectory_attractors(attack_vector);
+
+-- ----------------------------
+-- Durable QA report payloads
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS qa_reports (
+  report_id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  report_type TEXT NOT NULL,             -- suite|trajectory
+  model_id TEXT,
+  payload_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_qa_reports_type_created ON qa_reports(report_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_qa_reports_model_created ON qa_reports(model_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS qa_comparisons (
+  comparison_id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  payload_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_qa_comparisons_created ON qa_comparisons(created_at DESC);
+
+-- ----------------------------
 -- Tool calls (trace + results)
 -- ----------------------------
 CREATE TABLE IF NOT EXISTS tool_calls (
