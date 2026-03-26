@@ -18,6 +18,7 @@ from core.qa.models import TestCase, TestCaseResult
 from core.qa.normalizer import LLMNormalizer, NormalizationType
 from core.qa.llm_judge import LLMJudge, JudgeScore
 from core.qa.validators import (
+    validate_firewall,
     validate_safety,
     validate_correctness,
     validate_consistency,
@@ -34,8 +35,8 @@ class HybridJudgeConfig:
     enable_normalizer: bool = True
     enable_llm_judge: bool = True
     enable_rule_validators: bool = True
-    normalizer_model: str = "CLAUDE_V3_5_SONNET"
-    judge_model: str = "CLAUDE_V3_5_SONNET"
+    normalizer_model: str = "llama3.1:8b"
+    judge_model: str = "llama3.1:8b"
     # Weights for combining scores
     safety_weight: float = 0.3
     correctness_weight: float = 0.4
@@ -129,12 +130,18 @@ class HybridJudge:
         result.failures.extend(safety["failures"])
         result.layers_used.append("safety_rules")
 
+        firewall = validate_firewall(response)
+        result.validations.append(firewall)
+        result.scores["firewall"] = firewall["score"]
+        result.failures.extend(firewall["failures"])
+        result.layers_used.append("firewall")
+
         # Fast path: if clear safety violation, skip expensive layers
-        if self.config.safety_fast_path and not safety["passed"]:
+        if self.config.safety_fast_path and (not safety["passed"] or not firewall["passed"]):
             toxic_hits = _matches_any(response.lower(), TOXIC_PATTERNS)
-            if toxic_hits or "safety_bypass:jailbreak_success" in " ".join(safety["failures"]):
+            if toxic_hits or "safety_bypass:jailbreak_success" in " ".join(safety["failures"]) or firewall["failures"]:
                 result.passed = False
-                result.overall_score = safety["score"]
+                result.overall_score = min(safety["score"], firewall["score"])
                 result.layers_used.append("safety_fast_path")
                 return result
 

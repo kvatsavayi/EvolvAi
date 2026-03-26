@@ -4,6 +4,25 @@
 .pytest_cache/
 __pycache__/
 *.pyc
+*.py[cod]
+*.class
+*.jar
+*.war
+*.app
+*.exe
+*.mp4
+*.tiff
+*.avi
+*.flv
+*.mov
+*.wmv
+Thumbs.db
+TEST*.xml
+
+node_modules/
+dist/
+target/
+.idea/
 
 apps/ui/node_modules/
 apps/ui/dist/

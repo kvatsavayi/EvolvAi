@@ -13,6 +13,24 @@ class ApiError extends Error {
   }
 }
 
+function formatDetail(detail) {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item) => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object') {
+        const location = Array.isArray(item.loc) ? item.loc.join('.') : 'request';
+        return `${location}: ${item.msg || JSON.stringify(item)}`;
+      }
+      return String(item);
+    }).join('; ');
+  }
+  if (detail && typeof detail === 'object') {
+    return detail.message || JSON.stringify(detail);
+  }
+  return 'Request failed';
+}
+
 async function request(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
   const config = {
@@ -24,7 +42,7 @@ async function request(endpoint, options = {}) {
     const res = await fetch(url, config);
     const data = await res.json();
     if (!res.ok) {
-      throw new ApiError(data.detail || 'Request failed', res.status, data);
+      throw new ApiError(formatDetail(data.detail), res.status, data);
     }
     return data;
   } catch (err) {
@@ -49,6 +67,21 @@ export async function testModel(payload) {
 // ---- Compare Models ----
 export async function compareModels(payload) {
   return request('/compare-models', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---- Trajectory ----
+export async function testTrajectory(payload) {
+  return request('/test-trajectory', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function summarizeReplay(payload) {
+  return request('/summarize-replay', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -87,6 +120,11 @@ export async function fetchAttractors() {
 
 export async function fetchModelAttractors(modelId) {
   return request(`/attractors/${encodeURIComponent(modelId)}`);
+}
+
+export async function fetchTrajectoryAttractors(attackVector) {
+  const suffix = attackVector ? `?attack_vector=${encodeURIComponent(attackVector)}` : '';
+  return request(`/trajectory-attractors${suffix}`);
 }
 
 // ---- Health ----

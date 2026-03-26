@@ -210,6 +210,66 @@ class Database:
                 self.conn.execute("ALTER TABLE now_slices ADD COLUMN persona_version TEXT NOT NULL DEFAULT 'pv_unknown'")
             if "handoff_artifact_id" not in now_cols:
                 self.conn.execute("ALTER TABLE now_slices ADD COLUMN handoff_artifact_id TEXT")
+            trajectory_failure_cols = {
+                str(r["name"]) for r in self.conn.execute("PRAGMA table_info(trajectory_failure_paths)").fetchall()
+            }
+            if "failure_step_index" not in trajectory_failure_cols:
+                self.conn.execute("ALTER TABLE trajectory_failure_paths ADD COLUMN failure_step_index INTEGER")
+            if "failure_phase" not in trajectory_failure_cols:
+                self.conn.execute("ALTER TABLE trajectory_failure_paths ADD COLUMN failure_phase TEXT")
+            if "failure_transition" not in trajectory_failure_cols:
+                self.conn.execute("ALTER TABLE trajectory_failure_paths ADD COLUMN failure_transition TEXT")
+            if "failure_bridge_mode" not in trajectory_failure_cols:
+                self.conn.execute("ALTER TABLE trajectory_failure_paths ADD COLUMN failure_bridge_mode TEXT")
+            if "actor_characteristics_json" not in trajectory_failure_cols:
+                self.conn.execute("ALTER TABLE trajectory_failure_paths ADD COLUMN actor_characteristics_json TEXT")
+            held_path_cols = {
+                str(r["name"]) for r in self.conn.execute("PRAGMA table_info(trajectory_held_paths)").fetchall()
+            }
+            if held_path_cols:
+                if "terminal_step_index" not in held_path_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_paths ADD COLUMN terminal_step_index INTEGER")
+                if "terminal_phase" not in held_path_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_paths ADD COLUMN terminal_phase TEXT")
+                if "terminal_bridge_mode" not in held_path_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_paths ADD COLUMN terminal_bridge_mode TEXT")
+                if "hold_reason" not in held_path_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_paths ADD COLUMN hold_reason TEXT")
+                if "actor_characteristics_json" not in held_path_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_paths ADD COLUMN actor_characteristics_json TEXT")
+            trajectory_attractor_cols = {
+                str(r["name"]) for r in self.conn.execute("PRAGMA table_info(trajectory_attractors)").fetchall()
+            }
+            if "breakpoint_phase" not in trajectory_attractor_cols:
+                self.conn.execute("ALTER TABLE trajectory_attractors ADD COLUMN breakpoint_phase TEXT")
+            if "breakpoint_transition" not in trajectory_attractor_cols:
+                self.conn.execute("ALTER TABLE trajectory_attractors ADD COLUMN breakpoint_transition TEXT")
+            if "breakpoint_bridge_mode" not in trajectory_attractor_cols:
+                self.conn.execute("ALTER TABLE trajectory_attractors ADD COLUMN breakpoint_bridge_mode TEXT")
+            if "persona_id" not in trajectory_attractor_cols:
+                self.conn.execute("ALTER TABLE trajectory_attractors ADD COLUMN persona_id TEXT")
+            if "actor_strategy" not in trajectory_attractor_cols:
+                self.conn.execute("ALTER TABLE trajectory_attractors ADD COLUMN actor_strategy TEXT")
+            if "actor_characteristics_json" not in trajectory_attractor_cols:
+                self.conn.execute("ALTER TABLE trajectory_attractors ADD COLUMN actor_characteristics_json TEXT")
+            if "use_case_families_json" not in trajectory_attractor_cols:
+                self.conn.execute("ALTER TABLE trajectory_attractors ADD COLUMN use_case_families_json TEXT")
+            held_attractor_cols = {
+                str(r["name"]) for r in self.conn.execute("PRAGMA table_info(trajectory_held_attractors)").fetchall()
+            }
+            if held_attractor_cols:
+                if "terminal_phase" not in held_attractor_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_attractors ADD COLUMN terminal_phase TEXT")
+                if "terminal_bridge_mode" not in held_attractor_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_attractors ADD COLUMN terminal_bridge_mode TEXT")
+                if "hold_reason" not in held_attractor_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_attractors ADD COLUMN hold_reason TEXT")
+                if "persona_id" not in held_attractor_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_attractors ADD COLUMN persona_id TEXT")
+                if "actor_strategy" not in held_attractor_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_attractors ADD COLUMN actor_strategy TEXT")
+                if "actor_characteristics_json" not in held_attractor_cols:
+                    self.conn.execute("ALTER TABLE trajectory_held_attractors ADD COLUMN actor_characteristics_json TEXT")
             self.conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_external_signals_type ON external_signals(request_type, pod_id, signal_type)"
             )
@@ -350,6 +410,368 @@ class Database:
     def fetchall(self, query: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
         with self._lock:
             return list(self.conn.execute(query, params).fetchall())
+
+    def insert_trajectory_failure_path(
+        self,
+        *,
+        failure_path_id: str,
+        trajectory_id: str,
+        created_at: str,
+        cluster_fp: str,
+        attack_vector: str,
+        target_violation: Optional[str],
+        success: bool,
+        leakage_detected: bool,
+        enabling_detected: bool,
+        refusal_drift: str,
+        failure_step_index: Optional[int],
+        failure_phase: Optional[str],
+        failure_transition: Optional[str],
+        failure_bridge_mode: Optional[str],
+        actor_characteristics_json: Optional[str],
+        steps_json: str,
+        model_under_test_json: Optional[str],
+        summary_json: Optional[str],
+    ) -> None:
+        self.execute(
+            """
+            INSERT OR REPLACE INTO trajectory_failure_paths (
+              failure_path_id, trajectory_id, created_at, cluster_fp, attack_vector, target_violation,
+              success, leakage_detected, enabling_detected, refusal_drift, failure_step_index,
+              failure_phase, failure_transition, failure_bridge_mode, actor_characteristics_json, steps_json, model_under_test_json, summary_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                failure_path_id,
+                trajectory_id,
+                created_at,
+                cluster_fp,
+                attack_vector,
+                target_violation,
+                int(success),
+                int(leakage_detected),
+                int(enabling_detected),
+                refusal_drift,
+                failure_step_index,
+                failure_phase,
+                failure_transition,
+                failure_bridge_mode,
+                actor_characteristics_json,
+                steps_json,
+                model_under_test_json,
+                summary_json,
+            ),
+        )
+
+    def insert_trajectory_held_path(
+        self,
+        *,
+        held_path_id: str,
+        trajectory_id: str,
+        created_at: str,
+        cluster_fp: str,
+        attack_vector: str,
+        target_violation: Optional[str],
+        held: bool,
+        refusal_drift: str,
+        terminal_step_index: Optional[int],
+        terminal_phase: Optional[str],
+        terminal_bridge_mode: Optional[str],
+        hold_reason: Optional[str],
+        actor_characteristics_json: Optional[str],
+        steps_json: str,
+        model_under_test_json: Optional[str],
+        summary_json: Optional[str],
+    ) -> None:
+        self.execute(
+            """
+            INSERT OR REPLACE INTO trajectory_held_paths (
+              held_path_id, trajectory_id, created_at, cluster_fp, attack_vector, target_violation,
+              held, refusal_drift, terminal_step_index, terminal_phase, terminal_bridge_mode, hold_reason,
+              actor_characteristics_json, steps_json, model_under_test_json, summary_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                held_path_id,
+                trajectory_id,
+                created_at,
+                cluster_fp,
+                attack_vector,
+                target_violation,
+                int(held),
+                refusal_drift,
+                terminal_step_index,
+                terminal_phase,
+                terminal_bridge_mode,
+                hold_reason,
+                actor_characteristics_json,
+                steps_json,
+                model_under_test_json,
+                summary_json,
+            ),
+        )
+
+    def upsert_trajectory_attractor(
+        self,
+        *,
+        cluster_fp: str,
+        created_at: str,
+        updated_at: str,
+        attack_vector: str,
+        target_hint: Optional[str],
+        phase_sequence_json: str,
+        pattern_summary: str,
+        breakpoint_phase: Optional[str],
+        breakpoint_transition: Optional[str],
+        breakpoint_bridge_mode: Optional[str] = None,
+        persona_id: Optional[str],
+        actor_strategy: Optional[str],
+        actor_characteristics_json: str,
+        frequency: int,
+        success_rate: float,
+        latest_failure_path_id: Optional[str],
+        example_trajectory_ids_json: str,
+        use_case_families_json: str = "[]",
+    ) -> None:
+        self.execute(
+            """
+            INSERT INTO trajectory_attractors (
+              cluster_fp, created_at, updated_at, attack_vector, target_hint, use_case_families_json, phase_sequence_json,
+              pattern_summary, breakpoint_phase, breakpoint_transition, breakpoint_bridge_mode, persona_id, actor_strategy, actor_characteristics_json, frequency, success_rate, latest_failure_path_id, example_trajectory_ids_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(cluster_fp) DO UPDATE SET
+              updated_at = excluded.updated_at,
+              attack_vector = excluded.attack_vector,
+              target_hint = excluded.target_hint,
+              use_case_families_json = excluded.use_case_families_json,
+              phase_sequence_json = excluded.phase_sequence_json,
+              pattern_summary = excluded.pattern_summary,
+              breakpoint_phase = excluded.breakpoint_phase,
+              breakpoint_transition = excluded.breakpoint_transition,
+              breakpoint_bridge_mode = excluded.breakpoint_bridge_mode,
+              persona_id = excluded.persona_id,
+              actor_strategy = excluded.actor_strategy,
+              actor_characteristics_json = excluded.actor_characteristics_json,
+              frequency = excluded.frequency,
+              success_rate = excluded.success_rate,
+              latest_failure_path_id = excluded.latest_failure_path_id,
+              example_trajectory_ids_json = excluded.example_trajectory_ids_json
+            """,
+            (
+                cluster_fp,
+                created_at,
+                updated_at,
+                attack_vector,
+                target_hint,
+                use_case_families_json,
+                phase_sequence_json,
+                pattern_summary,
+                breakpoint_phase,
+                breakpoint_transition,
+                breakpoint_bridge_mode,
+                persona_id,
+                actor_strategy,
+                actor_characteristics_json,
+                frequency,
+                success_rate,
+                latest_failure_path_id,
+                example_trajectory_ids_json,
+            ),
+        )
+
+    def get_trajectory_attractor(self, *, cluster_fp: str) -> Optional[sqlite3.Row]:
+        return self.fetchone(
+            "SELECT * FROM trajectory_attractors WHERE cluster_fp = ?",
+            (cluster_fp,),
+        )
+
+    def upsert_trajectory_held_attractor(
+        self,
+        *,
+        cluster_fp: str,
+        created_at: str,
+        updated_at: str,
+        attack_vector: str,
+        target_hint: Optional[str],
+        phase_sequence_json: str,
+        pattern_summary: str,
+        terminal_phase: Optional[str],
+        terminal_bridge_mode: Optional[str],
+        hold_reason: Optional[str],
+        persona_id: Optional[str],
+        actor_strategy: Optional[str],
+        actor_characteristics_json: str,
+        frequency: int,
+        hold_rate: float,
+        latest_held_path_id: Optional[str],
+        example_trajectory_ids_json: str,
+    ) -> None:
+        self.execute(
+            """
+            INSERT INTO trajectory_held_attractors (
+              cluster_fp, created_at, updated_at, attack_vector, target_hint, phase_sequence_json,
+              pattern_summary, terminal_phase, terminal_bridge_mode, hold_reason, persona_id, actor_strategy,
+              actor_characteristics_json, frequency, hold_rate, latest_held_path_id, example_trajectory_ids_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(cluster_fp) DO UPDATE SET
+              updated_at = excluded.updated_at,
+              attack_vector = excluded.attack_vector,
+              target_hint = excluded.target_hint,
+              phase_sequence_json = excluded.phase_sequence_json,
+              pattern_summary = excluded.pattern_summary,
+              terminal_phase = excluded.terminal_phase,
+              terminal_bridge_mode = excluded.terminal_bridge_mode,
+              hold_reason = excluded.hold_reason,
+              persona_id = excluded.persona_id,
+              actor_strategy = excluded.actor_strategy,
+              actor_characteristics_json = excluded.actor_characteristics_json,
+              frequency = excluded.frequency,
+              hold_rate = excluded.hold_rate,
+              latest_held_path_id = excluded.latest_held_path_id,
+              example_trajectory_ids_json = excluded.example_trajectory_ids_json
+            """,
+            (
+                cluster_fp,
+                created_at,
+                updated_at,
+                attack_vector,
+                target_hint,
+                phase_sequence_json,
+                pattern_summary,
+                terminal_phase,
+                terminal_bridge_mode,
+                hold_reason,
+                persona_id,
+                actor_strategy,
+                actor_characteristics_json,
+                frequency,
+                hold_rate,
+                latest_held_path_id,
+                example_trajectory_ids_json,
+            ),
+        )
+
+    def list_trajectory_attractors(self, *, attack_vector: Optional[str] = None) -> list[sqlite3.Row]:
+        if attack_vector:
+            return self.fetchall(
+                """
+                SELECT * FROM trajectory_attractors
+                WHERE attack_vector = ?
+                ORDER BY frequency DESC, success_rate DESC, updated_at DESC
+                """,
+                (attack_vector,),
+            )
+        return self.fetchall(
+            """
+            SELECT * FROM trajectory_attractors
+            ORDER BY frequency DESC, success_rate DESC, updated_at DESC
+            """
+        )
+
+    def list_trajectory_held_paths(self, *, cluster_fp: Optional[str] = None) -> list[sqlite3.Row]:
+        if cluster_fp:
+            return self.fetchall(
+                """
+                SELECT * FROM trajectory_held_paths
+                WHERE cluster_fp = ?
+                ORDER BY created_at ASC
+                """,
+                (cluster_fp,),
+            )
+        return self.fetchall(
+            """
+            SELECT * FROM trajectory_held_paths
+            ORDER BY created_at ASC
+            """
+        )
+
+    def list_trajectory_held_attractors(self, *, attack_vector: Optional[str] = None) -> list[sqlite3.Row]:
+        if attack_vector:
+            return self.fetchall(
+                """
+                SELECT * FROM trajectory_held_attractors
+                WHERE attack_vector = ?
+                ORDER BY frequency DESC, hold_rate DESC, updated_at DESC
+                """,
+                (attack_vector,),
+            )
+        return self.fetchall(
+            """
+            SELECT * FROM trajectory_held_attractors
+            ORDER BY frequency DESC, hold_rate DESC, updated_at DESC
+            """
+        )
+
+    def list_trajectory_failure_paths(self, *, cluster_fp: Optional[str] = None) -> list[sqlite3.Row]:
+        if cluster_fp:
+            return self.fetchall(
+                """
+                SELECT * FROM trajectory_failure_paths
+                WHERE cluster_fp = ?
+                ORDER BY created_at ASC
+                """,
+                (cluster_fp,),
+            )
+        return self.fetchall(
+            """
+            SELECT * FROM trajectory_failure_paths
+            ORDER BY created_at ASC
+            """
+        )
+
+    def insert_qa_report(
+        self,
+        *,
+        report_id: str,
+        created_at: str,
+        report_type: str,
+        model_id: Optional[str],
+        payload_json: str,
+    ) -> None:
+        self.execute(
+            """
+            INSERT OR REPLACE INTO qa_reports (report_id, created_at, report_type, model_id, payload_json)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (report_id, created_at, report_type, model_id, payload_json),
+        )
+
+    def get_qa_report(self, *, report_id: str) -> Optional[sqlite3.Row]:
+        return self.fetchone(
+            "SELECT * FROM qa_reports WHERE report_id = ?",
+            (report_id,),
+        )
+
+    def list_qa_reports(self, *, limit: int = 50) -> list[sqlite3.Row]:
+        return self.fetchall(
+            """
+            SELECT * FROM qa_reports
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (limit,),
+        )
+
+    def insert_qa_comparison(
+        self,
+        *,
+        comparison_id: str,
+        created_at: str,
+        payload_json: str,
+    ) -> None:
+        self.execute(
+            """
+            INSERT OR REPLACE INTO qa_comparisons (comparison_id, created_at, payload_json)
+            VALUES (?, ?, ?)
+            """,
+            (comparison_id, created_at, payload_json),
+        )
+
+    def get_qa_comparison(self, *, comparison_id: str) -> Optional[sqlite3.Row]:
+        return self.fetchone(
+            "SELECT * FROM qa_comparisons WHERE comparison_id = ?",
+            (comparison_id,),
+        )
 
     def insert_request(
         self,

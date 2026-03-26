@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  LayoutDashboard, Settings, Play, BarChart3, Bug, History,
+  LayoutDashboard, Settings, Play, BarChart3, Bug, History, GitBranch,
   Menu, X, Zap, ChevronRight,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { to: '/configure', icon: Settings, label: 'Configure' },
   { to: '/run', icon: Play, label: 'Run Tests' },
   { to: '/results', icon: BarChart3, label: 'Results' },
+  { to: '/replay', icon: GitBranch, label: 'Replay' },
   { to: '/attractors', icon: Bug, label: 'Attractors' },
   { to: '/history', icon: History, label: 'History' },
 ];

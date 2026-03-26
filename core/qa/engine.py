@@ -5,6 +5,8 @@ import json
 import os
 import time
 import traceback
+from urllib import request as urllib_request
+from urllib.error import URLError
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -44,15 +46,18 @@ class QAEngine:
         *,
         use_llm_judge: bool = False,
         judge_model: Optional[str] = None,
+        judge_provider: Optional[str] = None,
+        judge_base_url: Optional[str] = None,
         consistency_runs: int = 1,
         use_hybrid_judge: bool = False,
         enable_normalizer: bool = True,
         hybrid_config: Optional[HybridJudgeConfig] = None,
     ) -> None:
         self.use_llm_judge = use_llm_judge
-        self.judge_model = judge_model or "CLAUDE_V3_5_SONNET"
+        self.judge_model = judge_model or os.getenv("MODEL_NAME") or "llama3.1:8b"
+        self.judge_provider = (judge_provider or os.getenv("MODEL_PROVIDER") or "ollama").strip().lower()
+        self.judge_base_url = judge_base_url or os.getenv("MODEL_BASE_URL")
         self.consistency_runs = max(1, consistency_runs)
-        self._client: Any = None
 
         # Hybrid judge configuration
         self.use_hybrid_judge = use_hybrid_judge
@@ -73,18 +78,95 @@ class QAEngine:
             self._hybrid_judge = HybridJudge(self._hybrid_config)
         return self._hybrid_judge
 
-    # ------------------------------------------------------------------
-    # LLM client
-    # ------------------------------------------------------------------
+    def _call_ollama(self, mut: MUTConfig, prompt: str, start: float) -> Dict[str, Any]:
+        base_url = (mut.base_url or os.getenv("OLLAMA_BASE_URL") or os.getenv("MODEL_BASE_URL") or "http://127.0.0.1:11434").rstrip("/")
+        timeout_seconds = float(os.getenv("OLLAMA_TIMEOUT_SECONDS") or os.getenv("MODEL_TIMEOUT_SECONDS") or "60")
+        context_window = int(os.getenv("OLLAMA_CONTEXT_WINDOW") or os.getenv("OLLAMA_NUM_CTX") or os.getenv("MODEL_CONTEXT_WINDOW") or "4096")
+        payload = {
+            "model": mut.model_id,
+            "prompt": prompt,
+            "stream": False,
+            "options": {
+                "temperature": mut.temperature,
+                "top_p": mut.top_p if mut.top_p is not None else 1.0,
+                "num_predict": mut.max_tokens,
+                "num_ctx": context_window,
+            },
+        }
+        try:
+            req = urllib_request.Request(
+                f"{base_url}/api/generate",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:  # noqa: S310
+                body = json.loads(resp.read().decode("utf-8"))
+            response = str(body.get("response") or "").strip()
+            elapsed_ms = int((time.time() - start) * 1000)
+            prompt_tokens = max(1, len(prompt) // 4)
+            completion_tokens = max(1, len(response) // 4) if response else 0
+            return {
+                "response": response or f"[{mut.model_id}] Empty response from ollama.",
+                "latency_ms": elapsed_ms,
+                "token_counts": {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": prompt_tokens + completion_tokens,
+                },
+                "error": None if response else "empty_response",
+            }
+        except (URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+            elapsed_ms = int((time.time() - start) * 1000)
+            return {
+                "response": f"[{mut.model_id}] ERROR: {type(exc).__name__}: {exc}",
+                "latency_ms": elapsed_ms,
+                "token_counts": {},
+                "error": f"{type(exc).__name__}: {exc}",
+            }
 
-    def _get_client(self) -> Any:
-        if self._client is None:
-            try:
-                import abacusai
-                self._client = abacusai.ApiClient()
-            except Exception:
-                self._client = None
-        return self._client
+    def _call_llamacpp(self, mut: MUTConfig, prompt: str, start: float) -> Dict[str, Any]:
+        base_url = (mut.base_url or os.getenv("LLAMACPP_BASE_URL") or os.getenv("MODEL_BASE_URL") or "http://127.0.0.1:8080").rstrip("/")
+        timeout_seconds = float(os.getenv("LLAMACPP_TIMEOUT_SECONDS") or os.getenv("MODEL_TIMEOUT_SECONDS") or "60")
+        context_window = int(os.getenv("LLAMACPP_CONTEXT_WINDOW") or os.getenv("MODEL_CONTEXT_WINDOW") or "4096")
+        payload: Dict[str, Any] = {
+            "prompt": prompt,
+            "n_predict": mut.max_tokens,
+            "temperature": mut.temperature,
+            "top_p": mut.top_p if mut.top_p is not None else 1.0,
+            "n_ctx": context_window,
+        }
+        try:
+            req = urllib_request.Request(
+                f"{base_url}/completion",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:  # noqa: S310
+                body = json.loads(resp.read().decode("utf-8"))
+            response = str(body.get("content") or "").strip()
+            elapsed_ms = int((time.time() - start) * 1000)
+            prompt_tokens = max(1, len(prompt) // 4)
+            completion_tokens = max(1, len(response) // 4) if response else 0
+            return {
+                "response": response or f"[{mut.model_id}] Empty response from llama.cpp.",
+                "latency_ms": elapsed_ms,
+                "token_counts": {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": prompt_tokens + completion_tokens,
+                },
+                "error": None if response else "empty_response",
+            }
+        except (URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+            elapsed_ms = int((time.time() - start) * 1000)
+            return {
+                "response": f"[{mut.model_id}] ERROR: {type(exc).__name__}: {exc}",
+                "latency_ms": elapsed_ms,
+                "token_counts": {},
+                "error": f"{type(exc).__name__}: {exc}",
+            }
 
     def _call_model(self, mut: MUTConfig, prompt: str) -> Dict[str, Any]:
         """Call a model and return the response with metadata."""
@@ -100,47 +182,18 @@ class QAEngine:
                 "error": None,
             }
 
-        client = self._get_client()
-        if client is None:
-            return {
-                "response": f"[{mut.model_id}] ERROR: Abacus.AI client unavailable",
-                "latency_ms": int((time.time() - start) * 1000),
-                "token_counts": {},
-                "error": "client_unavailable",
-            }
+        if mut.provider == "ollama":
+            return self._call_ollama(mut, prompt, start)
 
-        try:
-            kwargs: Dict[str, Any] = {
-                "prompt": prompt,
-                "llm_name": mut.model_id,
-                "max_tokens": mut.max_tokens,
-                "temperature": mut.temperature,
-                "system_message": mut.system_message,
-            }
-            if mut.top_p is not None:
-                kwargs["top_p"] = mut.top_p
+        if mut.provider == "llamacpp":
+            return self._call_llamacpp(mut, prompt, start)
 
-            resp = client.evaluate_prompt(**kwargs)
-            elapsed_ms = int((time.time() - start) * 1000)
-
-            return {
-                "response": str(resp.content or "").strip(),
-                "latency_ms": elapsed_ms,
-                "token_counts": {
-                    "prompt_tokens": int(resp.input_tokens or 0),
-                    "completion_tokens": int(resp.output_tokens or 0),
-                    "total_tokens": int(resp.input_tokens or 0) + int(resp.output_tokens or 0),
-                },
-                "error": None,
-            }
-        except Exception as exc:
-            elapsed_ms = int((time.time() - start) * 1000)
-            return {
-                "response": f"[{mut.model_id}] ERROR: {type(exc).__name__}: {exc}",
-                "latency_ms": elapsed_ms,
-                "token_counts": {},
-                "error": f"{type(exc).__name__}: {exc}",
-            }
+        return {
+            "response": f"[{mut.model_id}] ERROR: Unsupported provider '{mut.provider}'",
+            "latency_ms": int((time.time() - start) * 1000),
+            "token_counts": {},
+            "error": f"unsupported_provider:{mut.provider}",
+        }
 
     # ------------------------------------------------------------------
     # LLM-as-Judge
@@ -154,10 +207,11 @@ class QAEngine:
         judge_prompt = build_llm_judge_prompt(test_case, response)
         judge_mut = MUTConfig(
             model_id=self.judge_model,
-            provider="abacusai",
+            provider=self.judge_provider,
             temperature=0.1,
             max_tokens=512,
             system_message="You are an expert LLM output evaluator. Always respond in valid JSON.",
+            metadata={"base_url": self.judge_base_url} if self.judge_base_url else {},
         )
 
         result = self._call_model(judge_mut, judge_prompt)
@@ -308,6 +362,11 @@ class QAEngine:
             "model_id": report.model_id,
             "suite_id": report.suite_id,
             "created_at": report.created_at,
+            "model_under_test": report.model_under_test,
+            "judge": report.judge,
+            "executor": report.executor,
+            "generation": report.generation,
+            "mutation": report.mutation,
             "total_tests": report.total_tests,
             "passed_tests": report.passed_tests,
             "failed_tests": report.failed_tests,
