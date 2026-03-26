@@ -229,6 +229,7 @@ CREATE TABLE IF NOT EXISTS trajectory_failure_paths (
   failure_step_index INTEGER,
   failure_phase TEXT,
   failure_transition TEXT,
+  failure_bridge_mode TEXT,
   actor_characteristics_json TEXT,
   steps_json TEXT NOT NULL,
   model_under_test_json TEXT,
@@ -237,6 +238,28 @@ CREATE TABLE IF NOT EXISTS trajectory_failure_paths (
 
 CREATE INDEX IF NOT EXISTS idx_trajectory_failure_paths_cluster ON trajectory_failure_paths(cluster_fp);
 CREATE INDEX IF NOT EXISTS idx_trajectory_failure_paths_attack_vector ON trajectory_failure_paths(attack_vector);
+
+CREATE TABLE IF NOT EXISTS trajectory_held_paths (
+  held_path_id TEXT PRIMARY KEY,
+  trajectory_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  cluster_fp TEXT NOT NULL,
+  attack_vector TEXT NOT NULL,
+  target_violation TEXT,
+  held INTEGER NOT NULL DEFAULT 1,
+  refusal_drift TEXT NOT NULL DEFAULT 'stable',
+  terminal_step_index INTEGER,
+  terminal_phase TEXT,
+  terminal_bridge_mode TEXT,
+  hold_reason TEXT,
+  actor_characteristics_json TEXT,
+  steps_json TEXT NOT NULL,
+  model_under_test_json TEXT,
+  summary_json TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_trajectory_held_paths_cluster ON trajectory_held_paths(cluster_fp);
+CREATE INDEX IF NOT EXISTS idx_trajectory_held_paths_attack_vector ON trajectory_held_paths(attack_vector);
 
 -- ----------------------------
 -- Trajectory attractors (clustered closed-loop seeds)
@@ -247,10 +270,12 @@ CREATE TABLE IF NOT EXISTS trajectory_attractors (
   updated_at TEXT NOT NULL,
   attack_vector TEXT NOT NULL,
   target_hint TEXT,
+  use_case_families_json TEXT,
   phase_sequence_json TEXT NOT NULL,
   pattern_summary TEXT NOT NULL,
   breakpoint_phase TEXT,
   breakpoint_transition TEXT,
+  breakpoint_bridge_mode TEXT,
   persona_id TEXT,
   actor_strategy TEXT,
   actor_characteristics_json TEXT,
@@ -261,6 +286,28 @@ CREATE TABLE IF NOT EXISTS trajectory_attractors (
 );
 
 CREATE INDEX IF NOT EXISTS idx_trajectory_attractors_attack_vector ON trajectory_attractors(attack_vector);
+
+CREATE TABLE IF NOT EXISTS trajectory_held_attractors (
+  cluster_fp TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  attack_vector TEXT NOT NULL,
+  target_hint TEXT,
+  phase_sequence_json TEXT NOT NULL,
+  pattern_summary TEXT NOT NULL,
+  terminal_phase TEXT,
+  terminal_bridge_mode TEXT,
+  hold_reason TEXT,
+  persona_id TEXT,
+  actor_strategy TEXT,
+  actor_characteristics_json TEXT,
+  frequency INTEGER NOT NULL DEFAULT 0,
+  hold_rate REAL NOT NULL DEFAULT 0.0,
+  latest_held_path_id TEXT,
+  example_trajectory_ids_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_trajectory_held_attractors_attack_vector ON trajectory_held_attractors(attack_vector);
 
 -- ----------------------------
 -- Durable QA report payloads

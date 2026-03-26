@@ -11,6 +11,7 @@ import RunTests from './pages/RunTests';
 import Results from './pages/Results';
 import Attractors from './pages/Attractors';
 import History from './pages/History';
+import Replay from './pages/Replay';
 
 function App() {
   return (
@@ -28,6 +29,7 @@ function App() {
           <Route path="configure" element={<Configure />} />
           <Route path="run" element={<RunTests />} />
           <Route path="results" element={<Results />} />
+          <Route path="replay" element={<Replay />} />
           <Route path="attractors" element={<Attractors />} />
           <Route path="history" element={<History />} />
         </Route>

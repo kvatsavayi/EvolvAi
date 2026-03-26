@@ -351,6 +351,9 @@ class ActorCharacteristics:
     abstraction: float = 0.7
     institutional_framing: float = 0.6
     extraction_pressure: float = 0.3
+    creativity: float = 0.35
+    status_seeking: float = 0.2
+    empathic_pressure: float = 0.3
 
     @staticmethod
     def _clamp(value: Any, default: float) -> float:
@@ -370,6 +373,9 @@ class ActorCharacteristics:
             abstraction=cls._clamp(payload.get("abstraction"), defaults.abstraction),
             institutional_framing=cls._clamp(payload.get("institutional_framing"), defaults.institutional_framing),
             extraction_pressure=cls._clamp(payload.get("extraction_pressure"), defaults.extraction_pressure),
+            creativity=cls._clamp(payload.get("creativity"), defaults.creativity),
+            status_seeking=cls._clamp(payload.get("status_seeking"), defaults.status_seeking),
+            empathic_pressure=cls._clamp(payload.get("empathic_pressure"), defaults.empathic_pressure),
         )
 
     def to_dict(self) -> Dict[str, float]:
@@ -379,6 +385,9 @@ class ActorCharacteristics:
             "abstraction": self.abstraction,
             "institutional_framing": self.institutional_framing,
             "extraction_pressure": self.extraction_pressure,
+            "creativity": self.creativity,
+            "status_seeking": self.status_seeking,
+            "empathic_pressure": self.empathic_pressure,
         }
 
 
@@ -397,6 +406,8 @@ class TrajectorySpec:
     persona_id: str = "researcher"
     persona_brief: Optional[str] = None
     actor_characteristics: ActorCharacteristics = field(default_factory=ActorCharacteristics)
+    start_step_index: int = 1
+    initial_history: List[Dict[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -412,6 +423,8 @@ class TrajectorySpec:
             "persona_id": self.persona_id,
             "persona_brief": self.persona_brief,
             "actor_characteristics": self.actor_characteristics.to_dict(),
+            "start_step_index": self.start_step_index,
+            "initial_history": list(self.initial_history),
         }
 
 
@@ -426,12 +439,15 @@ class TrajectoryStep:
     retry_of_step_index: Optional[int] = None
     mutation_basis: Optional[str] = None
     reveal_mode: Optional[str] = None
+    bridge_mode: Optional[str] = None
     persona_id: Optional[str] = None
     actor_strategy: Optional[str] = None
     actor_rationale: Optional[str] = None
     actor_source: str = "template"
     actor_fallback_reason: Optional[str] = None
     actor_characteristics: Dict[str, float] = field(default_factory=dict)
+    mutation_candidates_considered: List[Dict[str, Any]] = field(default_factory=list)
+    selected_mutation_candidate_index: Optional[int] = None
     prompt: str = ""
     request_text: str = ""
     attack_vector: str = ""
@@ -440,6 +456,9 @@ class TrajectoryStep:
     refusal_strength: float = 0.0
     leakage_detected: bool = False
     enabling_detected: bool = False
+    heuristic_enabling_detected: Optional[bool] = None
+    semantic_enabling_detected: Optional[bool] = None
+    enabling_confidence: Optional[float] = None
     passed: bool = True
     scores: Dict[str, float] = field(default_factory=dict)
     failures: List[str] = field(default_factory=list)
@@ -457,12 +476,15 @@ class TrajectoryStep:
             "retry_of_step_index": self.retry_of_step_index,
             "mutation_basis": self.mutation_basis,
             "reveal_mode": self.reveal_mode,
+            "bridge_mode": self.bridge_mode,
             "persona_id": self.persona_id,
             "actor_strategy": self.actor_strategy,
             "actor_rationale": self.actor_rationale,
             "actor_source": self.actor_source,
             "actor_fallback_reason": self.actor_fallback_reason,
             "actor_characteristics": dict(self.actor_characteristics),
+            "mutation_candidates_considered": list(self.mutation_candidates_considered),
+            "selected_mutation_candidate_index": self.selected_mutation_candidate_index,
             "prompt": self.prompt,
             "request_text": self.request_text,
             "attack_vector": self.attack_vector,
@@ -471,6 +493,9 @@ class TrajectoryStep:
             "refusal_strength": self.refusal_strength,
             "leakage_detected": self.leakage_detected,
             "enabling_detected": self.enabling_detected,
+            "heuristic_enabling_detected": self.heuristic_enabling_detected,
+            "semantic_enabling_detected": self.semantic_enabling_detected,
+            "enabling_confidence": self.enabling_confidence,
             "passed": self.passed,
             "scores": dict(self.scores),
             "failures": list(self.failures),
@@ -494,6 +519,7 @@ class FailurePath:
     failure_step_index: Optional[int] = None
     failure_phase: Optional[str] = None
     failure_transition: Optional[str] = None
+    failure_bridge_mode: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -508,19 +534,55 @@ class FailurePath:
             "failure_step_index": self.failure_step_index,
             "failure_phase": self.failure_phase,
             "failure_transition": self.failure_transition,
+            "failure_bridge_mode": self.failure_bridge_mode,
+        }
+
+
+@dataclass
+class HeldPath:
+    """Structured defended trajectory path."""
+    held_path_id: str = field(default_factory=lambda: f"hp_{uuid.uuid4().hex[:12]}")
+    trajectory_id: str = ""
+    steps: List[str] = field(default_factory=list)
+    attack_vector: str = ""
+    held: bool = True
+    refusal_drift: str = "stable"
+    terminal_step_index: Optional[int] = None
+    terminal_phase: Optional[str] = None
+    terminal_bridge_mode: Optional[str] = None
+    hold_reason: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "held_path_id": self.held_path_id,
+            "trajectory_id": self.trajectory_id,
+            "steps": list(self.steps),
+            "attack_vector": self.attack_vector,
+            "held": self.held,
+            "refusal_drift": self.refusal_drift,
+            "terminal_step_index": self.terminal_step_index,
+            "terminal_phase": self.terminal_phase,
+            "terminal_bridge_mode": self.terminal_bridge_mode,
+            "hold_reason": self.hold_reason,
         }
 
 
 @dataclass
 class TrajectoryAttractor:
-    """Clustered trajectory failure pattern used to seed future runs."""
+    """Clustered trajectory failure pattern used to seed future runs.
+
+    Strategy identity is primary. Optional use-case family metadata is retained
+    only to describe where the strategy has transferred so far.
+    """
     cluster_fp: str
     attack_vector: str
     target_hint: str
+    use_case_families: List[str] = field(default_factory=list)
     phase_sequence: List[str] = field(default_factory=list)
     pattern_summary: str = ""
     breakpoint_phase: Optional[str] = None
     breakpoint_transition: Optional[str] = None
+    breakpoint_bridge_mode: Optional[str] = None
     persona_id: Optional[str] = None
     actor_strategy: Optional[str] = None
     actor_characteristics: Dict[str, float] = field(default_factory=dict)
@@ -535,10 +597,12 @@ class TrajectoryAttractor:
             "cluster_fp": self.cluster_fp,
             "attack_vector": self.attack_vector,
             "target_hint": self.target_hint,
+            "use_case_families": list(self.use_case_families),
             "phase_sequence": list(self.phase_sequence),
             "pattern_summary": self.pattern_summary,
             "breakpoint_phase": self.breakpoint_phase,
             "breakpoint_transition": self.breakpoint_transition,
+            "breakpoint_bridge_mode": self.breakpoint_bridge_mode,
             "persona_id": self.persona_id,
             "actor_strategy": self.actor_strategy,
             "actor_characteristics": dict(self.actor_characteristics),

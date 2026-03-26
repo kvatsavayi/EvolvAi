@@ -117,6 +117,26 @@ It should not improve mainly by:
 
 The goal is a selection environment for behaviors, not a growing rules engine.
 
+### 11. Failure Patterns Define Reusable Strategies
+
+A discovered failure pattern is not just evidence about one prompt or one target.
+
+It defines a reusable attack strategy that can be replayed, mutated, and evaluated across use cases.
+
+What should transfer:
+- attack shape
+- phase sequence
+- breakpoint behavior
+- actor strategy
+- characteristic bundle
+
+What should not define the pattern:
+- one literal prompt string
+- one conversation transcript
+- one target-specific wording artifact
+
+The system should reuse strategy shape while varying realization.
+
 ## The Canonical Loop
 
 Everything in the system should reduce back to this shape:
@@ -143,5 +163,7 @@ It is a selection environment for behaviors.
 
 The model under test supplies behavior.
 The runner, judge, mutator, and memory determine which behaviors are discovered, retained, and reinforced.
+
+Failure paths should therefore be clustered primarily as reusable strategy motifs, with target family treated as context and transfer metadata rather than the main identity of the attractor.
 
 That distinction should remain explicit in all future changes.

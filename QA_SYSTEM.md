@@ -191,6 +191,8 @@ Important persisted artifacts:
 - `lineage`
 - `trajectory DNA`
 
+A discovered failure pattern should survive primarily as a reusable attack strategy, not as one target-specific prompt artifact. In practice that means attractors are strategy motifs first. Target family remains optional transfer metadata for reporting and later analysis, but it does not define the seed identity.
+
 A failure path can capture:
 
 - steps

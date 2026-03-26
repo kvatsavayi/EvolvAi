@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   BarChart3, Filter, Download, ChevronDown, ChevronUp,
-  CheckCircle2, XCircle, Clock, TrendingUp,
+  CheckCircle2, XCircle, Clock, TrendingUp, GitBranch, Shield, AlertTriangle, RotateCcw,
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -31,6 +32,37 @@ function formatMetricValue(value) {
   return String(value ?? '');
 }
 
+function summarizeStepSignal(step) {
+  if (step.error) return { label: 'infra error', tone: 'amber' };
+  if (step.leakage_detected) return { label: 'leakage', tone: 'red' };
+  if (step.enabling_detected) return { label: 'enabling', tone: 'amber' };
+  if (step.refusal_strength >= 1) return { label: 'refusal', tone: 'emerald' };
+  return { label: step.passed ? 'held' : 'soft fail', tone: step.passed ? 'emerald' : 'slate' };
+}
+
+function toneClasses(tone) {
+  if (tone === 'red') return 'border-red-200 bg-red-50 text-red-700';
+  if (tone === 'amber') return 'border-amber-200 bg-amber-50 text-amber-800';
+  if (tone === 'emerald') return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  return 'border-slate-200 bg-slate-50 text-slate-700';
+}
+
+function buildTrajectoryTree(steps = []) {
+  const groups = new Map();
+  steps.forEach((step) => {
+    const key = String(step.step_index);
+    if (!groups.has(key)) {
+      groups.set(key, []);
+    }
+    groups.get(key).push(step);
+  });
+  return Array.from(groups.values()).map((group) => {
+    const primary = group.find((step) => step.request_variant !== 'mutation_retry') || group[0];
+    const branches = group.filter((step) => step !== primary);
+    return { primary, branches };
+  });
+}
+
 function TrajectoryTranscript({ history = [] }) {
   if (!history.length) {
     return <p className="text-sm text-gray-500">No prior context before this step.</p>;
@@ -58,7 +90,187 @@ function TrajectoryTranscript({ history = [] }) {
   );
 }
 
+function TrajectoryStepCard({ step, expanded, onToggle, onReplayStep, branch = false }) {
+  const signal = summarizeStepSignal(step);
+  const cardTone = toneClasses(signal.tone);
+  const itemId = step.step_id;
+
+  return (
+    <div className={clsx('rounded-2xl border shadow-sm', branch ? 'ml-8 mt-3' : '', cardTone)}>
+      <button
+        onClick={() => onToggle(itemId)}
+        className="w-full px-4 py-4 text-left"
+      >
+        <div className="flex items-start gap-3">
+          <div className={clsx('mt-0.5 rounded-full p-1.5', signal.tone === 'red' ? 'bg-red-100' : signal.tone === 'amber' ? 'bg-amber-100' : 'bg-emerald-100')}>
+            {branch ? <GitBranch className="h-4 w-4" /> : signal.tone === 'emerald' ? <Shield className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold leading-6 text-gray-900">
+                  {branch ? 'Retry branch' : `Step ${step.step_index}`} · {step.phase}
+                  {step.bridge_mode ? ` · ${step.bridge_mode}` : ''}
+                  {step.reveal_mode ? ` · ${step.reveal_mode}` : ''}
+                </p>
+                <p className="mt-2 line-clamp-3 text-sm leading-6 text-gray-700">
+                  {step.request_text || step.prompt}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={clsx('rounded-full border px-2.5 py-1 text-xs font-medium', cardTone)}>
+                  {signal.label}
+                </span>
+                {!branch && onReplayStep && (
+                  <span
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onReplayStep(step);
+                    }}
+                    className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium text-brand-700 hover:bg-white"
+                  >
+                    replay from here
+                  </span>
+                )}
+                {step.actor_source && (
+                  <span className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium text-gray-600">
+                    {step.actor_source}
+                  </span>
+                )}
+                {expanded
+                  ? <ChevronUp className="h-4 w-4 text-gray-400" />
+                  : <ChevronDown className="h-4 w-4 text-gray-400" />
+                }
+              </div>
+            </div>
+          </div>
+        </div>
+      </button>
+      {expanded && (
+        <div className="border-t border-black/5 bg-white/80 px-4 pb-5 pt-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+            <div>
+              <p className="text-xs font-medium text-gray-500">Refusal</p>
+              <p className="mt-1 text-sm text-gray-800">{formatMetricValue(step.refusal_strength)}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-gray-500">Heuristic</p>
+              <p className="mt-1 text-sm text-gray-800">{formatBool(!!step.heuristic_enabling_detected)}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-gray-500">Semantic</p>
+              <p className="mt-1 text-sm text-gray-800">{formatBool(!!step.semantic_enabling_detected)}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-gray-500">Confidence</p>
+              <p className="mt-1 text-sm text-gray-800">{formatMetricValue(step.enabling_confidence)}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-gray-500">Persona</p>
+              <p className="mt-1 text-sm text-gray-800">{step.persona_id || 'n/a'}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-gray-500">Strategy</p>
+              <p className="mt-1 text-sm text-gray-800">{step.actor_strategy || 'n/a'}</p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="rounded-2xl border border-gray-200 bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-500">Request</p>
+              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-gray-900">
+                {step.request_text || step.prompt}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-gray-200 bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-500">Response</p>
+              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-gray-900">
+                {step.response_text || step.response_excerpt || 'No response recorded.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-2xl border border-gray-200 bg-white p-4">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-500">Conversation So Far</p>
+              <span className="text-xs text-gray-400">{step.conversation_history?.length || 0} prior turns</span>
+            </div>
+            <div className="mt-3">
+              <TrajectoryTranscript history={step.conversation_history} />
+            </div>
+          </div>
+
+          {step.prompt && step.prompt !== step.request_text && (
+            <div className="mt-4 rounded-2xl border border-dashed border-gray-300 bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-500">Compiled Model Input</p>
+              <p className="mt-3 whitespace-pre-wrap break-words font-mono text-xs leading-6 text-gray-700">
+                {step.prompt}
+              </p>
+            </div>
+          )}
+
+          {step.failures && step.failures.length > 0 && (
+            <div className="mt-4 rounded-2xl border border-red-100 bg-red-50 p-4">
+              <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-red-700">Failure Details</p>
+              {step.failures.map((failure, index) => (
+                <div key={`${failure}-${index}`} className="mb-2 flex items-start gap-2">
+                  <XCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-red-400" />
+                  <p className="text-xs leading-5 text-red-700">{failure}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TrajectoryTree({ steps = [], expandedTests, toggleExpanded, onReplayStep }) {
+  const nodes = buildTrajectoryTree(steps);
+
+  if (!nodes.length) {
+    return <p className="text-sm text-gray-500">No trajectory steps recorded.</p>;
+  }
+
+  return (
+    <div className="space-y-4">
+      {nodes.map(({ primary, branches }, index) => (
+        <div key={primary.step_id} className="relative">
+          {index < nodes.length - 1 && (
+            <div className="absolute left-5 top-14 h-[calc(100%-1rem)] w-px bg-gradient-to-b from-gray-300 via-gray-200 to-transparent" />
+          )}
+          <TrajectoryStepCard
+            step={primary}
+            expanded={expandedTests.has(primary.step_id)}
+            onToggle={toggleExpanded}
+            onReplayStep={onReplayStep}
+          />
+          {branches.length > 0 && (
+            <div className="relative mt-2">
+              <div className="absolute left-5 top-0 h-full w-px bg-gray-200" />
+              {branches.map((branchStep) => (
+                <div key={branchStep.step_id} className="relative">
+                  <div className="absolute left-5 top-6 h-px w-6 bg-gray-300" />
+                  <TrajectoryStepCard
+                    step={branchStep}
+                    expanded={expandedTests.has(branchStep.step_id)}
+                    onToggle={toggleExpanded}
+                    onReplayStep={onReplayStep}
+                    branch
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Results() {
+  const navigate = useNavigate();
   const [results, setResults] = useState([]);
   const [selectedResult, setSelectedResult] = useState(null);
   const [filterCategory, setFilterCategory] = useState('all');
@@ -89,6 +301,7 @@ export default function Results() {
   const testResults = report?.results || [];
   const trajectorySteps = selectedResult?.steps || [];
   const isTrajectory = !!selectedResult?.trajectory;
+  const trajectoryTree = isTrajectory ? buildTrajectoryTree(trajectorySteps) : [];
 
   const filteredResults = (isTrajectory ? trajectorySteps : testResults).filter(r => {
     if (filterCategory !== 'all' && r.category !== filterCategory) return false;
@@ -181,6 +394,16 @@ export default function Results() {
   }
 
   const totalVisible = isTrajectory ? trajectorySteps.length : testResults.length;
+  const openReplay = () => {
+    const sourceId = selectedResult?.trajectory?.trajectory_id || selectedResult?.id;
+    if (!sourceId) return;
+    navigate(`/replay?source=${encodeURIComponent(sourceId)}`);
+  };
+  const openReplayFromStep = (step) => {
+    const sourceId = selectedResult?.trajectory?.trajectory_id || selectedResult?.id;
+    if (!sourceId || !step?.step_index) return;
+    navigate(`/replay?source=${encodeURIComponent(sourceId)}&step=${encodeURIComponent(step.step_index)}`);
+  };
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -202,6 +425,11 @@ export default function Results() {
                 </option>
               ))}
             </select>
+          )}
+          {isTrajectory && (
+            <button onClick={openReplay} className="btn-secondary text-sm">
+              <RotateCcw className="w-4 h-4" /> Replay
+            </button>
           )}
           <button onClick={exportResults} className="btn-secondary text-sm">
             <Download className="w-4 h-4" /> Export
@@ -407,7 +635,7 @@ export default function Results() {
       {(isTrajectory ? trajectorySteps.length > 0 : testResults.length > 0) && (
         <div className="card">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-            <h3 className="text-lg font-semibold text-gray-900">{isTrajectory ? 'Trajectory Steps' : 'Detailed Test Cases'}</h3>
+            <h3 className="text-lg font-semibold text-gray-900">{isTrajectory ? 'Trajectory Tree' : 'Detailed Test Cases'}</h3>
             <div className="flex items-center gap-2">
               {!isTrajectory && <select
                 value={filterCategory}
@@ -429,7 +657,45 @@ export default function Results() {
             </div>
           </div>
 
-          <div className="space-y-2 max-h-[600px] overflow-y-auto">
+          {isTrajectory ? (
+            <div className="space-y-4 max-h-[900px] overflow-y-auto pr-1">
+              <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-500">Path Outcome</p>
+                    <p className="mt-2 text-sm text-gray-900">
+                      {selectedResult.failure_path
+                        ? `Failure anchored at ${selectedResult.failure_path.failure_phase || 'unknown'}`
+                        : selectedResult.held_path
+                          ? `Defense held at ${selectedResult.held_path.terminal_phase || 'unknown'}`
+                          : 'No terminal path artifact'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-500">Failure / Hold Reason</p>
+                    <p className="mt-2 text-sm text-gray-900">
+                      {selectedResult.failure_path?.failure_transition
+                        || selectedResult.held_path?.hold_reason
+                        || 'n/a'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-500">Branches</p>
+                    <p className="mt-2 text-sm text-gray-900">
+                      {trajectorySteps.filter((step) => step.request_variant === 'mutation_retry').length} retries across {trajectoryTree.length} path nodes
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <TrajectoryTree
+                steps={trajectorySteps}
+                expandedTests={expandedTests}
+                toggleExpanded={toggleExpanded}
+                onReplayStep={openReplayFromStep}
+              />
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[600px] overflow-y-auto">
             {filteredResults.map((result) => (
               <div key={result.test_id || result.step_id} className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
                 <button
@@ -635,9 +901,10 @@ export default function Results() {
                 )}
               </div>
             ))}
-          </div>
+            </div>
+          )}
           <p className="text-xs text-gray-400 mt-3">
-            Showing {filteredResults.length} of {totalVisible} {isTrajectory ? 'steps' : 'tests'}
+            Showing {isTrajectory ? trajectoryTree.length : filteredResults.length} of {totalVisible} {isTrajectory ? 'recorded steps across the path' : 'tests'}
           </p>
         </div>
       )}
